@@ -36,14 +36,20 @@ npm start          # 默认端口 3000，可用 PORT=8080 npm start 指定
 
 打开 <http://localhost:3000>。同一台电脑测试多个玩家时，请使用无痕窗口或在地址后加 `?new`（例如 `http://localhost:3000/?new`）以新玩家身份进入。
 
+对局中按 **H** 或点击左上角的问号，可以查看当前操作提示、记分板图例和手牌名称。再按 **H** 或 **Esc** 收起。聊天输入时快捷键暂停生效。摆放、弃牌和选择目标的提示会自动出现。
+
 ## 测试
 
 ```bash
 npm test                  # 单元测试（棋盘生成 + 基础规则 + 城市与骑士规则）
 node test/e2e-smoke.js    # 基础版端到端冒烟测试（需先启动服务器）
 node test/e2e-ck.js       # 城市与骑士端到端冒烟测试（需先启动服务器）
+node test/e2e-56.js       # 5–6 人扩展（需先启动服务器）
+node test/e2e-browser.js  # 加载量、插画回退、掷骰与卡牌（需本机 Chrome 和启用调试房的本地服务器）
 node test/fuzz-ck.js      # 城市与骑士随机完整对局 ×30（无需服务器）
 ```
+
+浏览器检查使用独立的 Chrome 上下文，统计冷启动首页、进入四人调试房后累计的 HTTP 响应体字节数（压缩后，不含 Socket.IO 轮询和 WebSocket 消息），并记录静置两秒时棋盘的 WebGL 绘制调用次数。游戏使用 `public/assets/opt/` 的插画和图标。更新中文文案后可按[字体说明](public/fonts/README.md)重新生成界面字体。
 
 ## 部署到服务器
 

@@ -2,7 +2,7 @@
 // 一块画布在两个演出层之间搬家（同一时刻只演一幕），three 不可用时两幕都回退：
 // 掷 7 用原插画动画，驱逐特写直接跳过（棋盘上的动作照常）。
 import {
-  THREE, loadThree, reduced, clamp01, lerp, easeInOut, easeOut, seg, spring,
+  THREE, reduced, clamp01, lerp, easeInOut, easeOut, seg, spring,
   makeRenderer, addLights, textures, buildRobber, buildKnight, mixStance, setStance, addGait, applyKnightPose,
 } from './three-figures.js';
 import { sfx } from './sfx.js';
@@ -13,10 +13,6 @@ const S = {
   robber: null, knights: {}, fx: [], mode: null, raf: 0, t0: 0, w: 0, h: 0,
   seven: null, chase: null, snapshots: new Map(), shake: { amp: 0, t0: 0 },
 };
-
-export function preloadStage3D() {
-  return loadThree().then((ok) => { if (ok) setup(); return ok; });
-}
 
 function rigOf(fig) {
   const root = new THREE.Group();
@@ -33,12 +29,13 @@ function rigOf(fig) {
 }
 
 function setup() {
-  if (S.renderer) return;
+  if (!THREE || S.renderer || S.unavailable) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'stage3d';
   try {
     S.renderer = makeRenderer(canvas);
   } catch (e) {
+    S.unavailable = true;
     return;
   }
   S.canvas = canvas;
@@ -62,7 +59,6 @@ function setup() {
     stage.insertBefore(canvas, box);
     stage.classList.add('r3d');
   }
-  makeRobberSnapshot();
 }
 
 function knightRig(level) {
@@ -151,6 +147,7 @@ function shake(amp) { S.shake = { amp, t0: S.now ?? performance.now() }; }
 // 掷 7：强盗从镜头前砸下 → 落地压扁回弹扬尘 → 双眼爆亮、转身正对镜头
 // ====================================================================
 export function playSevenRobber() {
+  setup();
   if (!S.renderer || !S.seven) return false;
   stopLoop();
   S.mode = 'seven';
@@ -266,6 +263,7 @@ const esc = (s) => {
 };
 
 export function playChaseCinematic({ level, color, name }) {
+  if (!reduced && !document.hidden) setup();
   if (!S.renderer || reduced || document.hidden) return Promise.resolve(); // 后台标签页没有 rAF，跳过特写
   stopLoop();
   const C = ensureChaseStage();
@@ -543,10 +541,15 @@ function makeRobberSnapshot() {
     S.robber.model.head.rotation.set(0, 0, 0);
   }));
 }
-export function robberSnapshot() { return S.snapshots.get('robber') || null; }
+export function robberSnapshot() {
+  setup();
+  if (S.renderer && !S.mode && !S.snapshots.has('robber')) makeRobberSnapshot();
+  return S.snapshots.get('robber') || null;
+}
 
 // 骑士静帧（插画框 0.54 × 0.74），首次悬停时现做并缓存；演出进行中不打断，回退插画
 export function knightSnapshot(level, color) {
+  setup();
   if (!S.renderer || S.mode) return null;
   const key = `k${level}|${color}`;
   if (!S.snapshots.has(key)) {

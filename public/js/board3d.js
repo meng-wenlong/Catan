@@ -24,7 +24,7 @@ const EXPECT_TTL = 15000;    // 登记的事件迟迟未播（被打断）就放
 const B = {
   svg: null, board: null, getView: null, getState: null, robberEl: null, knightsLayer: null,
   canvas: null, ro: null, size: null, renderer: null, scene: null, camera: null,
-  raf: 0, idleTimer: 0, lastT: 0, firstSync: true, pendingKnights: null,
+  raf: 0, idleTimer: 0, lastT: 0, firstSync: true, pendingKnights: null, pendingRobber: null,
   robber: null, knights: new Map(), ghosts: new Set(), fx: [],
   expectMoves: new Map(), expectChase: new Map(), chasePending: false, fleeSeq: -1, robberHeld: false, robberHeldAt: 0,
   lastChase: null, selected: new Set(),
@@ -38,6 +38,7 @@ export function attachBoard3D({ svg, board, robberEl, knightsLayer, getView, get
   Object.assign(B, { svg, board, robberEl, knightsLayer, getView, getState });
   B.firstSync = true;
   B.pendingKnights = null;
+  B.pendingRobber = null;
   B.expectMoves.clear();
   B.expectChase.clear();
   B.chasePending = false;
@@ -74,7 +75,7 @@ export function attachBoard3D({ svg, board, robberEl, knightsLayer, getView, get
     if (ent && !e.relatedTarget?.closest?.(`.knight-pos[data-vid="${ent.vid}"]`)) { ent.hoverTarget = 0; kick(); }
   });
   if (THREE) setupBoard();
-  else loadThree().then((ok) => { if (ok) setupBoard(); });
+  else loadThree().then((ok) => { if (ok && B.board === board) setupBoard(); });
 }
 
 function setupBoard() {
@@ -98,6 +99,11 @@ function setupBoard() {
   B.knightsLayer.classList.add('k3d');
   // 预加载恰好在开局插画落下途中完成：撤掉插画动画（否则 WAAPI 的 opacity 会盖过隐藏样式）
   B.robberEl.firstElementChild?.getAnimations().forEach((a) => a.cancel());
+  // 直接进局时首次状态可能早于 three 到达，切换到 3D 前补上最新落点。
+  if (B.pendingRobber) {
+    B.robber.g = B.pendingRobber;
+    B.pendingRobber = null;
+  }
   if (B.pendingKnights) syncBoardKnights(...B.pendingKnights);
   renderNow();
 }
@@ -338,7 +344,10 @@ function frame(now) {
   syncCamera();
   B.renderer.render(B.scene, B.camera);
   if (busy) kick();
-  else if (!reduced) B.idleTimer = setTimeout(kick, 40); // 只剩待机动作：降到 ~25fps 省电
+  else if (!reduced && (B.robber.g || B.knights.size)) {
+    // 呼吸、轻微转头约 12 fps。交互、镜头和动作由 kick 立即唤醒。
+    B.idleTimer = setTimeout(kick, 75);
+  }
 }
 
 // 单个实体一帧：基础姿态 → 叠加当前动作 → 写入骨架。返回是否仍在过渡
@@ -401,7 +410,7 @@ function robberBase(ent, P, now, dt) {
   P.headX = 0.04 * Math.sin(t * 0.9) * idle;
   P.cloak = 0.025 * Math.sin(t * 1.3) * idle;
   P.sy *= 1 + 0.014 * Math.sin(t * 2.1) * idle;
-  let yawT = angleTo(ent.restYaw + 0.12 * Math.sin(t * 0.45) * idle, 0, ent.hover);
+  let yawT = angleTo(ent.restYaw, 0, ent.hover);
   if (ent.cower) { // 被骑士打退：缩成一团发抖、低头、眼光乱闪，脸朝着骑士
     P.sy *= 0.86;
     P.x += Math.sin(t * 55) * 0.006 * idle;
@@ -411,7 +420,8 @@ function robberBase(ent, P, now, dt) {
     if (ent.faceTo) yawT = faceYaw(ent.g, ent.faceTo);
   }
   if (!ent.action && easeYaw(ent, yawT, dt)) busy = true;
-  P.yaw = ent.yaw;
+  // 待机摆头只影响画出来的姿态，不能反复把低帧率的待机判成正在转身。
+  P.yaw = ent.yaw + (ent.cower || ent.action ? 0 : 0.12 * Math.sin(t * 0.45) * idle * (1 - ent.hover));
   P.grow *= 1 + 0.2 * ent.hover;
   return busy;
 }
@@ -435,7 +445,10 @@ function knightBase(ent, P, now, dt) {
   if (!ent.action && easeYaw(ent, angleTo(ent.restYaw, 0, ent.hover), dt)) busy = true;
   P.yaw = ent.yaw;
   P.grow *= 1 + 0.2 * ent.hover;
-  if (ent.selected) P.grow *= 1 + 0.06 * Math.sin(t * 6.3);
+  if (ent.selected && !reduced) {
+    P.grow *= 1 + 0.06 * Math.sin(t * 6.3);
+    busy = true;
+  }
   return busy;
 }
 
@@ -473,8 +486,8 @@ function applyEnt(ent, P) {
 // 落脚点（棋盘单位）。首次/后台/禁动画时直接落位，否则跳过去；驱逐后等逃窜事件再动
 export function moveBoardRobber(x, y) {
   const R = B.robber;
-  if (!R) return;
   const to = { x, y };
+  if (!R) { B.pendingRobber = to; return; }
   if (B.robberHeld) { R.target = to; return; }
   const prev = R.g;
   if (!prev || reduced || document.hidden) {

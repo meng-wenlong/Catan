@@ -277,7 +277,8 @@ export function hexTile(terrain, r = 1, h = 0.12) {
   topMesh.rotation.x = -Math.PI / 2;
   topMesh.position.y = h + 0.001;
   g.add(topMesh);
-  const side = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.985, r, h, 6, 1, true), mat('#6b4a2c', { rough: 0.8 }));
+  // 地块插画边缘有透明留白。封住底座顶面，斜视时不会从插画与侧壁之间透出背景。
+  const side = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.985, r, h, 6), mat('#6b4a2c', { rough: 0.8 }));
   side.position.y = h / 2;
   g.add(side);
   g.userData.top = h;
@@ -488,13 +489,20 @@ export function magnifier() {
   return g;
 }
 
-// 小房子（村庄造型，玩家色）
+// 仍是一块方形棋身加四坡屋顶。屋檐略宽于墙体，屋面各自受光，近景能看清折角。
+function buildingBlock(g, color, x, width, height, depth, rise) {
+  mesh(new THREE.BoxGeometry(width, height, depth), mat(color, { rough: .52 }), [x, height / 2, 0], g);
+  const roof = new THREE.CylinderGeometry(0, (width / 2) * Math.SQRT2 * 1.09, rise, 4).toNonIndexed();
+  roof.rotateY(Math.PI / 4);
+  roof.scale(1, 1, depth / width);
+  roof.computeVertexNormals();
+  mesh(roof, mat(darker(color, .57), { rough: .58 }), [x, height + rise / 2, 0], g);
+}
+
 export function house(color, s = 1) {
   const g = new THREE.Group();
-  mesh(new THREE.BoxGeometry(0.18 * s, 0.14 * s, 0.16 * s), mat(color, { rough: 0.6 }), [0, 0.07 * s, 0], g);
-  const roof = mesh(new THREE.CylinderGeometry(0.0, 0.14 * s, 0.1 * s, 4, 1), mat(darker(color, 0.7), { rough: 0.6 }), [0, 0.19 * s, 0], g);
-  roof.rotation.y = Math.PI / 4;
-  roof.scale.set(1.0, 1, 0.85);
+  buildingBlock(g, color, 0, .18 * s, .14 * s, .16 * s, .1 * s);
+  g.rotation.y = -.32;
   return g;
 }
 
@@ -986,13 +994,9 @@ export function printingPress() {
 // 城市：主楼 + 塔楼（玩家色），比村庄高大
 export function city(color, s = 1) {
   const g = new THREE.Group();
-  mesh(new THREE.BoxGeometry(0.26 * s, 0.16 * s, 0.2 * s), mat(color, { rough: 0.6 }), [-0.04 * s, 0.08 * s, 0], g);
-  const roof = mesh(new THREE.CylinderGeometry(0, 0.19 * s, 0.1 * s, 4), mat(darker(color, 0.7)), [-0.04 * s, 0.21 * s, 0], g);
-  roof.rotation.y = Math.PI / 4;
-  roof.scale.set(1, 1, 0.8);
-  mesh(new THREE.BoxGeometry(0.12 * s, 0.3 * s, 0.12 * s), mat(color, { rough: 0.6 }), [0.13 * s, 0.15 * s, 0], g);
-  const tr = mesh(new THREE.CylinderGeometry(0, 0.1 * s, 0.12 * s, 4), mat(darker(color, 0.7)), [0.13 * s, 0.36 * s, 0], g);
-  tr.rotation.y = Math.PI / 4;
+  buildingBlock(g, color, -.04 * s, .26 * s, .16 * s, .2 * s, .1 * s);
+  buildingBlock(g, color, .13 * s, .12 * s, .3 * s, .12 * s, .12 * s);
+  g.rotation.y = -.32;
   return g;
 }
 

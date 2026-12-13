@@ -10,11 +10,13 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "compression": "^1.8.2",
     "express": "^4.19.2",
     "socket.io": "^4.7.5",
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "playwright-core": "^1.61.1",
     "socket.io-client": "^4.8.3"
   }
 }

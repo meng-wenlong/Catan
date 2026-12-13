@@ -1,0 +1,13 @@
+.git
+.claude
+node_modules
+**/.DS_Store
+
+# 容器只使用 opt 下的插画和浏览器所需的字体。
+public/assets/_sources
+public/assets/*.png
+public/assets/*.gif
+public/assets/*.webp
+public/fonts/GlowSansSC-Regular.woff2
+public/fonts/GlowSansSC-Bold.woff2
+public/fonts/GlowSansSC-Heavy.woff2
