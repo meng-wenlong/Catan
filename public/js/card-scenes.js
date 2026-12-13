@@ -2,7 +2,7 @@
 // 每幕 = 公共开场（3D 卡牌翻入 → 缩到左上角当徽章）+ 该卡的场景。点击任意处跳过。
 // 只读公开信息：事件里服务端补的字段（受害者、宾客、目标地块…）和公开状态。three 不可用时返回 null，调用方回退平面大卡。
 import {
-  THREE, loadThree, reduced, clamp01, lerp, easeInOut, easeOut, easeIn, seg, spring,
+  THREE, reduced, clamp01, lerp, easeInOut, easeOut, easeIn, seg, spring,
   makeRenderer, addLights, textures, buildRobber,
 } from './three-figures.js';
 import * as K from './scene-kit.js';
@@ -19,16 +19,10 @@ const OUTRO = 0.3;
 const FOV = 32;
 const H = { ready: false, renderer: null, canvas: null, el: null, cam: null, scene: null, raf: 0, finish: null };
 
-export function preloadCardScenes() {
-  return loadThree().then((ok) => {
-    if (ok) setup();
-    return ok;
-  });
-}
 export const hasCardScene = (card) => !!SCENES[card];
 
 function setup() {
-  if (H.ready) return;
+  if (H.ready || H.unavailable) return;
   const el = document.createElement('div');
   el.id = 'card-scene';
   el.className = 'hidden';
@@ -43,6 +37,7 @@ function setup() {
   try {
     H.renderer = makeRenderer(el.querySelector('canvas'));
   } catch (e) {
+    H.unavailable = true;
     el.remove();
     return;
   }
@@ -62,7 +57,9 @@ const esc = (s) => {
 // 返回 Promise（播完/跳过时 resolve），不支持时返回 null
 export function playCardScene(spec) {
   const def = SCENES[spec.card];
-  if (!def || !H.ready || reduced || document.hidden) return null;
+  if (!def || !THREE || reduced || document.hidden) return null;
+  setup();
+  if (!H.ready) return null;
   H.finish?.(true);
   const el = H.el;
   el.style.setProperty('--cx-accent', spec.accent || '#e6b345');

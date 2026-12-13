@@ -11,16 +11,16 @@ import { initSound, duckBgm } from './sound.js';
 import { spotlight, clearSpotlight } from './spotlight.js';
 import { playOpening as runOpening, stopOpening } from './opening.js';
 import { startConfetti, stopConfetti } from './confetti.js';
-import { preloadStage3D, playSevenRobber, stopSevenRobber, playChaseCinematic } from './stage3d.js';
+import { playSevenRobber, stopSevenRobber, playChaseCinematic } from './stage3d.js';
+import { loadThree } from './three-figures.js';
 import { expectBoardEvents, playKnightMoveBoard, playChaseBoard, playRobberFlee, isRobberFlee } from './board3d.js';
-import { preloadCardScenes, playCardScene, hasCardScene } from './card-scenes.js';
+import { playCardScene, hasCardScene } from './card-scenes.js';
 
 initSfx();
 initSound();
 const socket = io();
-// 3D 棋子（强盗/骑士）：页面空闲时预加载 three.js，开局前就绪；加载失败则一直用插画
-(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => { preloadStage3D(); preloadCardScenes(); });
 const $ = (id) => document.getElementById(id);
+const mark = (id) => `<svg class="ui-mark" aria-hidden="true"><use href="/assets/opt/marks.svg#${id}"/></svg>`;
 
 const RES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
 const COM = ['cloth', 'coin', 'paper']; // 城市与骑士：商品
@@ -40,9 +40,8 @@ const cardList = () => (S && S.mode === 'ck' ? [...RES, ...COM] : RES);
 const resIcon = (r) => `<img class="res-ico" src="/assets/opt/icon-${r}.webp" alt="${RES_META[r].name}">`;
 // 骰面插画；红骰（ck）用 canvas 预染色的副本 —— Safari 对 img 的 CSS 滤镜链渲染不稳定
 const redDieSrc = {};
-for (let n = 1; n <= 6; n++) {
-  const img = new Image();
-  img.onload = () => {
+function tintRedDie(img, n) {
+  const tint = () => {
     const c = document.createElement('canvas');
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
@@ -54,12 +53,20 @@ for (let n = 1; n <= 6; n++) {
     ctx.globalCompositeOperation = 'destination-in'; // 恢复原图的透明区域
     ctx.drawImage(img, 0, 0);
     redDieSrc[n] = c.toDataURL('image/png');
+    img.src = redDieSrc[n];
+    const small = $('die1');
+    if (small.classList.contains('red-die') && small.firstElementChild?.alt === String(n)) setDie(small, n);
   };
-  img.src = `/assets/opt/die-${n}.webp`;
+  if (img.complete && img.naturalWidth) tint();
+  else img.addEventListener('load', tint, { once: true });
 }
 const setDie = (el, n) => {
   const red = el.classList.contains('red-die') && redDieSrc[n];
-  el.innerHTML = `<img src="${red || `/assets/opt/die-${n}.webp`}" alt="${n}">`;
+  const src = red || `/assets/opt/die-${n}.webp`;
+  const img = el.firstElementChild || el.appendChild(new Image());
+  if (img.getAttribute('src') === src) return;
+  img.alt = n;
+  img.src = src;
 };
 const DEV_META = {
   knight: { icon: '⚔️', name: '骑士', desc: '移动强盗，并从相邻的一名玩家偷 1 张牌' },
@@ -107,10 +114,10 @@ const TRACK_META = {
 };
 // 事件骰骰面
 const EVENT_FACE = {
-  ship: { icon: '⛵', cls: 'ev-ship', name: '野蛮人船' },
-  trade: { icon: '🏛️', cls: 'ev-trade', name: '贸易城门' },
-  politics: { icon: '🏛️', cls: 'ev-politics', name: '政治城门' },
-  science: { icon: '🏛️', cls: 'ev-science', name: '科学城门' },
+  ship: '野蛮人船',
+  trade: '贸易城门',
+  politics: '政治城门',
+  science: '科学城门',
 };
 
 let S = null;          // 最新游戏状态
@@ -139,10 +146,27 @@ function toast(msg) {
 function send(data) { socket.emit('action', data); }
 
 function show(screen) {
+  if (screen !== 'screen-game') setGuide(false);
   for (const s of ['screen-home', 'screen-lobby', 'screen-pick', 'screen-game']) {
     $(s).classList.toggle('hidden', s !== screen);
   }
 }
+
+// 说明是本地显示偏好，不发游戏动作。聊天、中文输入法和组合快捷键保留原行为。
+function setGuide(open) {
+  $('screen-game').classList.toggle('guided', open);
+  $('btn-guide').setAttribute('aria-pressed', String(open));
+}
+const toggleGuide = () => setGuide(!$('screen-game').classList.contains('guided'));
+$('btn-guide').onclick = toggleGuide;
+$('guide-close').onclick = () => setGuide(false);
+document.addEventListener('keydown', e => {
+  if (!S || $('screen-game').classList.contains('hidden') || e.repeat || e.isComposing ||
+      e.ctrlKey || e.altKey || e.metaKey || e.target.isContentEditable ||
+      e.target.closest?.('input, textarea, select')) return;
+  if (e.key === 'Escape') setGuide(false);
+  else if (e.key.toLowerCase() === 'h' && !document.querySelector('.modal:not(.hidden), #opening')) toggleGuide();
+});
 
 // ---------- 首页 / 大厅 ----------
 $('home-name').value = localStorage.getItem('catan_name') || '';
@@ -342,6 +366,7 @@ socket.on('leftRoom', () => {
 
 // ---------- 选颜色 / 定先手 ----------
 socket.on('picking', (pk) => {
+  loadThree();
   isSpectating = !!pk.spectating;
   if (isSpectating) {
     renderPickingReadOnly(pk);
@@ -648,6 +673,7 @@ socket.on('state', (state) => {
   isSpectating = !!state.you.spectating;
   myIndex = state.you.index;
   if (!boardReady) {
+    buildDiceCubes(state.mode === 'ck');
     initBoard($('board'), state.board, state.mode === 'ck');
     boardReady = true;
     // 首次加载/重连：不重播历史动画事件
@@ -906,6 +932,7 @@ socket.on('returnToLobby', () => {
 let sbDeadlineAt = null;
 let sbCountdownMs = 5000;
 let sbLastTickSec = null;
+let sbCountdownVisible = false;
 // 倒计时可见时返回剩余整秒数，否则 null
 function sbCountdownSec() {
   if (!S || S.phase !== 'play' || S.turn.state !== 'specialBuild' || sbDeadlineAt === null) return null;
@@ -915,6 +942,8 @@ function sbCountdownSec() {
 }
 function tickSbCountdown() {
   const sec = sbCountdownSec();
+  if (sec === null && !sbCountdownVisible) return;
+  sbCountdownVisible = sec !== null;
   const btn = $('btn-end');
   // 其他人的窗口：秒数写进其玩家卡片的 🔨 标签，不占状态栏空间
   for (const el of playerEls) {
@@ -968,7 +997,6 @@ function updateSpectatorUI() {
   $('btn-end').classList.toggle('hidden', hide);
   $('bottom-bar').classList.toggle('spectating', hide);
   $('btn-spec-leave').classList.toggle('hidden', !hide);
-  // 观战状态前缀由 renderStatus 统一处理（这里加会被下一次渲染覆盖）
 }
 
 function renderAll() {
@@ -1066,8 +1094,8 @@ function renderImproveModal(force = false) {
     col.style.setProperty('--imp-color', meta.color);
     // 等级点：5 格，点亮到当前等级
     const pips = Array.from({ length: 5 }, (_, k) => {
-      const mark = k === 2 ? '★' : (k === 3 ? '🏛' : k + 1);
-      return `<span class="imp-pip${k < d.lvl ? ' on' : ''}">${mark}</span>`;
+      const badge = k === 2 ? '★' : (k === 3 ? mark('crown') : k + 1);
+      return `<span class="imp-pip${k < d.lvl ? ' on' : ''}">${badge}</span>`;
     }).join('');
     // 各玩家等级一览（信息集中，不用挨个看玩家卡）
     const others = S.players.map((p, i) => `<span class="imp-plvl" style="--pc:${p.color}" title="${esc(p.name)}">${p.improvements[t]}</span>`).join('');
@@ -1078,7 +1106,7 @@ function renderImproveModal(force = false) {
       </div>
       <div class="imp-pips">${pips}</div>
       <div class="imp-perk">★ 3 级 · ${esc(meta.perk3)}</div>
-      <div class="imp-perk">🏛 4 级 · 率先达到获大都会（+2 分）${d.metroName ? ` — ${esc(d.metroName)}${d.metroMine ? '（你）' : ''}` : ''}</div>
+      <div class="imp-perk">${mark('crown')} 4 级 · 率先达到获大都会（+2 分）${d.metroName ? ` — ${esc(d.metroName)}${d.metroMine ? '（你）' : ''}` : ''}</div>
       <div class="imp-players">各家等级：${others}</div>`;
     const btn = document.createElement('button');
     btn.className = 'btn primary imp-buy';
@@ -1111,7 +1139,7 @@ function renderStatus() {
     text = `🎉 ${S.players[S.winner].name} 获胜！`;
   } else {
     const st = S.turn.state;
-    if (st === 'preroll') text = isMyTurn() ? `🎲 你的回合：请掷骰子（也可先打${S.mode === 'ck' ? '炼金术士' : '骑士卡'}）` : `${cur.name} 的回合`;
+    if (st === 'preroll') text = isMyTurn() ? `轮到你掷骰，也可先打${S.mode === 'ck' ? '炼金术士' : '骑士卡'}` : `${cur.name} 的回合`;
     else if (st === 'discard') {
       const names = Object.keys(S.turn.pendingDiscards).map((i) => S.players[i].name).join('、');
       text = `等待弃牌：${names}`;
@@ -1183,7 +1211,11 @@ function renderStatus() {
       }
     } else text = isMyTurn() ? '你的回合：建造、交易或结束回合' : `${cur.name} 的回合`;
   }
-  $('status-text').textContent = (isSpectating ? '👁️ ' : '') + text;
+  const turn = S.phase === 'setup' ? '开局' : S.phase === 'ended' ? '终局' : `第 ${S.turn.count} 回合`;
+  $('turn-label').textContent = (isSpectating ? '观战 · ' : '') + turn;
+  $('status-text').textContent = $('guide-action').textContent = text;
+  // 常规回合由操作键与当前玩家高亮传达。摆放、弃牌、选目标等仍常驻提示。
+  $('status-text').classList.toggle('hidden', S.phase === 'play' && ['preroll', 'main'].includes(S.turn.state));
 
   // ck：第一颗是红骰（与事件骰城门配合决定进步卡派发）；setDie 依赖该类，需先设置
   $('die1').classList.toggle('red-die', S.mode === 'ck');
@@ -1203,12 +1235,13 @@ function renderStatus() {
 }
 
 function setEventDie(el, face) {
-  const f = EVENT_FACE[face];
-  // 只换骰面配色类，保留 rolling/settle 动画类
-  for (const key of Object.keys(EVENT_FACE)) el.classList.remove(EVENT_FACE[key].cls);
-  el.classList.add(f.cls);
-  el.textContent = f.icon;
-  el.title = f.name;
+  if (el.classList.contains(`ev-${face}`)) return;
+  if (el.dataset.face) el.classList.remove(`ev-${el.dataset.face}`);
+  el.dataset.face = face;
+  el.classList.add(`ev-${face}`);
+  el.querySelector('use').setAttribute('href', `/assets/opt/marks.svg#ev-${face}`);
+  el.title = EVENT_FACE[face];
+  el.setAttribute('aria-label', el.title);
 }
 
 // ---------- 中央大骰子：真 3D 立方体 ----------
@@ -1222,24 +1255,23 @@ for (const [pos, n] of Object.entries(CUBE_FACE_N)) DIE_ORIENT[n] = CUBE_TURN[po
 const EV_ORIENT = {};    // 事件面 → 姿态（重复面取最后一个位置即可）
 for (const [pos, f] of Object.entries(CUBE_FACE_EV)) EV_ORIENT[f] = CUBE_TURN[pos];
 
-function buildDiceCubes() {
+function buildDiceCubes(ck) {
   for (const id of ['bdie1', 'bdie2']) {
+    const red = id === 'bdie1' && ck;
+    $(id).classList.toggle('red', red);
     $(id).querySelector('.cube').innerHTML = Object.entries(CUBE_FACE_N)
-      .map(([pos, n]) => `<div class="face fp-${pos}"><img data-n="${n}" src="/assets/opt/die-${n}.webp" alt="${n}"></div>`)
+      .map(([pos, n]) => `<div class="face fp-${pos}"><img src="${(red && redDieSrc[n]) || `/assets/opt/die-${n}.webp`}" alt="${n}"></div>`)
       .join('');
+    if (red) {
+      for (const img of $(id).querySelectorAll('img')) {
+        if (!redDieSrc[img.alt]) tintRedDie(img, Number(img.alt));
+      }
+    }
   }
+  if (!ck) return;
   $('bdie3').querySelector('.cube').innerHTML = Object.entries(CUBE_FACE_EV)
-    .map(([pos, f]) => `<div class="face fp-${pos} ${EVENT_FACE[f].cls}">${EVENT_FACE[f].icon}</div>`)
+    .map(([pos, f]) => `<div class="face fp-${pos} ev-${f}">${mark('ev-' + f)}</div>`)
     .join('');
-}
-buildDiceCubes();
-
-// ck 红骰：换上 canvas 预染色的红骰面（未就绪时保持白骰）
-function skinDiceCube(el, red) {
-  el.classList.toggle('red', red);
-  for (const img of el.querySelectorAll('.face img')) {
-    img.src = (red && redDieSrc[img.dataset.n]) || `/assets/opt/die-${img.dataset.n}.webp`;
-  }
 }
 
 // ---------- 掷骰物理模拟 ----------
@@ -1441,6 +1473,11 @@ function buildPlayerCards() {
   const panel = $('players-panel');
   panel.innerHTML = '';
   const ckMode = S.mode === 'ck';
+  $('guide-title').textContent = `${ckMode ? '城市与骑士' : '基础版'} · ${S.winGoal} 分获胜`;
+  $('guide-stats').innerHTML = `${mark('cards')} 手牌数　${mark('progress')} ${ckMode ? '进步' : '发展'}卡数`;
+  $('guide-tracks').innerHTML = ckMode
+    ? '等级　' + TRACKS.map(t => `<span class="level-${t}">${mark('ev-' + t)} ${TRACK_META[t].name}</span>`).join('　')
+    : '⚔️ 表示已打出的骑士数。';
   playerEls = S.players.map((p, i) => {
     const div = document.createElement('div');
     div.className = 'player-card';
@@ -1450,30 +1487,25 @@ function buildPlayerCards() {
       <div class="p-top">
         <span class="p-ava"></span>
         <span class="p-nm"></span>
-        <span class="p-vp"><b></b><small>分</small></span>
+        <span class="p-vp" title="胜利分"><b></b><small>分</small></span>
       </div>
       <div class="p-stats">
-        <span class="p-hand" title="手牌"></span>
-        <span class="p-dev" title="${ckMode ? '进步卡' : '发展卡'}"></span>
+        <span class="p-hand" title="手牌">${mark('cards')} <span></span></span>
+        <span class="p-dev" title="${ckMode ? '进步卡' : '发展卡'}">${mark('progress')} <span></span></span>
+        ${ckMode ? TRACKS.map(t => `<span class="level-${t}" title="${TRACK_META[t].name}升级等级">${mark('ev-' + t)} <b></b></span>`).join('')
+          : '<span class="p-army" title="已出骑士">⚔️ <span></span></span>'}
       </div>
       <div class="p-badges hidden"></div>`;
-    // ck 三条升级轨道 / 基础版一个已出骑士数：个数固定，同样持久化
-    const stats = div.querySelector('.p-stats');
-    const extra = (ckMode ? TRACKS : ['army']).map((t) => {
-      const sp = document.createElement('span');
-      sp.title = ckMode ? `${TRACK_META[t].name}升级等级` : '已出骑士';
-      stats.appendChild(sp);
-      return sp;
-    });
     panel.appendChild(div);
     return {
       div,
       nm: div.querySelector('.p-nm'),
       vp: div.querySelector('.p-vp b'),
-      hand: div.querySelector('.p-hand'),
-      dev: div.querySelector('.p-dev'),
+      hand: div.querySelector('.p-hand span'),
+      dev: div.querySelector('.p-dev span'),
       badges: div.querySelector('.p-badges'),
-      extra,
+      army: div.querySelector('.p-army span'),
+      levels: div.querySelectorAll('.p-stats b'),
       cache: {},
     };
   });
@@ -1499,34 +1531,30 @@ function renderPlayers() {
     el.div.classList.toggle('sb-builder', sbBuilder === i);
     el.div.classList.toggle('aqueduct-pending', ckMode && S.turn.state === 'aqueduct' && !!S.ck?.pendingAqueduct?.includes(i));
 
-    const nm = `${esc(p.name)}${i === myIndex ? '<small>（我）</small>' : ''}${sbBuilder === i ? ' <span class="sb-tag">🔨 建设中</span>' : ''}${p.connected ? '' : ' <span class="offline">离线</span>'}`;
+    const nm = `<span class="p-name">${esc(p.name)}</span>${i === myIndex ? '<small>（我）</small>' : ''}${sbBuilder === i ? ' <span class="sb-tag">建设中</span>' : ''}${p.connected ? '' : ' <span class="offline">离线</span>'}`;
     if (nm !== c.nm) { el.nm.innerHTML = nm; c.nm = nm; }
 
     const vp = i === myIndex ? S.you.vpTotal : p.vp;
     const hand = p.handCount - (pendingCount[i] || 0);
     const dev = p.devCount - (pendingProg[i] || 0);
     if (String(vp) !== el.vp.textContent) el.vp.textContent = vp;
-    const handTxt = `🃏 ${hand}`;
+    const handTxt = String(hand);
     if (handTxt !== el.hand.textContent) el.hand.textContent = handTxt;
-    const devTxt = `🎴 ${dev}`;
+    const devTxt = String(dev);
     if (devTxt !== el.dev.textContent) el.dev.textContent = devTxt;
 
-    // 比对缓存的字符串而不是读 innerHTML：避免每次渲染都白写一遍
-    const extra = ckMode
-      ? TRACKS.map((t) => `<b style="color:${TRACK_META[t].color}">${TRACK_META[t].name}</b> ${p.improvements[t]}`)
-      : [`⚔️ ${p.knightsPlayed}`];
-    const extraKey = extra.join('');
-    if (extraKey !== c.extra) {
-      extra.forEach((html, k) => { el.extra[k].innerHTML = html; });
-      c.extra = extraKey;
-    }
+    if (el.army && el.army.textContent !== String(p.knightsPlayed)) el.army.textContent = p.knightsPlayed;
+    el.levels.forEach((node, k) => {
+      const value = p.improvements[TRACKS[k]];
+      if (node.textContent !== String(value)) node.textContent = value;
+    });
 
     const badges = [];
     if (S.awards.longestRoad?.player === i) badges.push('<span class="badge">🛤️ 最长道路</span>');
     if (!ckMode && S.awards.largestArmy?.player === i) badges.push('<span class="badge">⚔️ 最大军队</span>');
     if (ckMode) {
       for (const t of TRACKS) {
-        if (S.ck.metropolis[t]?.player === i) badges.push(`<span class="badge">🏛️ ${TRACK_META[t].name}大都会</span>`);
+        if (S.ck.metropolis[t]?.player === i) badges.push(`<span class="badge">${mark('crown')} ${TRACK_META[t].name}大都会</span>`);
       }
       if (S.ck.merchant?.player === i) badges.push('<span class="badge">⛺ 商人</span>');
       if (p.defenderVP > 0) badges.push(`<span class="badge">🏅 守护者×${p.defenderVP}</span>`);
@@ -1564,7 +1592,8 @@ function renderHand() {
   const limit = S.you.handLimit ?? 7;
   const hc = $('hand-count');
   if (hc) {
-    hc.textContent = `🃏 ${total} / ${limit}`;
+    const count = `${total} / ${limit}`;
+    if (hc.lastElementChild.textContent !== count) hc.lastElementChild.textContent = count;
     hc.title = `手牌 ${total} 张 · 掷 7 弃牌上限 ${limit}（超过则弃一半）`;
     hc.classList.toggle('over', total > limit);
   }
@@ -1577,7 +1606,7 @@ function renderHand() {
       const div = document.createElement('div');
       div.className = `res-card res-${r}`;
       // 资源与商品卡面都是插画（CSS 背景图）
-      div.innerHTML = '<span class="cnt"></span>';
+      div.innerHTML = `<span class="res-name">${RES_META[r].name}</span><span class="cnt"></span>`;
       attachCardInspect(div, () => ({
         img: `/assets/opt/resource-${r}.webp`,
         name: RES_META[r].name,
@@ -1600,7 +1629,13 @@ function renderHand() {
   prevHand = shown; // 记录的是显示值：每次 reveal 后重绘都会正确触发 bump
 }
 
+let devCardsKey = '';
 function renderDevCards() {
+  // 对手行动、资源飞入等不影响自己的卡牌时，保留原有按钮、插画与悬停状态。
+  const key = JSON.stringify([S.mode, isMyTurn(), S.turn.state, S.turn.devPlayed, pendingProgSelf,
+    S.mode === 'ck' ? S.you.progressCards : S.you.devCards, S.you.vpCards]);
+  if (key === devCardsKey) return;
+  devCardsKey = key;
   const wrap = $('dev-cards');
   wrap.innerHTML = '';
   if (S.mode === 'ck') {
@@ -1663,8 +1698,9 @@ function renderProgressCards(wrap) {
   for (const [type, g] of Object.entries(groups)) {
     const btn = document.createElement('button');
     btn.className = `dev-card prog-card prog-${g.deck}`;
-    btn.innerHTML = `<small>${PROG_META[type].name}${g.n > 1 ? `×${g.n}` : ''}</small>`;
-    btn.title = PROG_META[type].desc;
+    btn.setAttribute('aria-label', `${PROG_META[type].name}，${g.n} 张`);
+    btn.innerHTML = `<img src="/assets/opt/progress-${type}.webp" alt=""><small>${PROG_META[type].name}${g.n > 1 ? `×${g.n}` : ''}</small>`;
+    btn.title = PROG_META[type].name;
     const st = S.turn.state;
     const canPlay = isMyTurn() && (type === 'alchemist' ? st === 'preroll' : st === 'main');
     btn.disabled = !canPlay;
@@ -1681,8 +1717,9 @@ function renderProgressCards(wrap) {
   for (const type of (S.you.vpCards || [])) {
     const btn = document.createElement('button');
     btn.className = 'dev-card prog-card vp-card';
+    btn.setAttribute('aria-label', `${PROG_META[type].name}，1 分`);
     btn.disabled = true;
-    btn.innerHTML = `<small>🏆 ${PROG_META[type].name}</small>`;
+    btn.innerHTML = `<img src="/assets/opt/progress-${type}.webp" alt=""><small>${mark('crown')} ${PROG_META[type].name}</small>`;
     btn.title = `${PROG_META[type].name}：分数卡，已亮出 +1 分`;
     attachCardInspect(btn, () => ({
       img: `/assets/opt/progress-${type}.webp`,
@@ -1919,7 +1956,7 @@ function renderButtons() {
   const ARMED_LABEL = { road: '🛤️ 修路', settlement: '🏠 村庄', city: '🏰 城市', knight: '⚔️ 骑士', wall: '🧱 城墙' };
   $('btn-build').disabled = !main;
   $('btn-build').classList.toggle('armed', !!armed);
-  $('btn-build').textContent = armed ? `${ARMED_LABEL[armed]}：点棋盘放置` : '🔨 建造';
+  $('btn-build').lastElementChild.textContent = armed ? `${ARMED_LABEL[armed]}：点棋盘放置` : '建造';
   if (!main) $('build-menu').classList.add('hidden');
 
   // 房主随时可结束本局
@@ -2812,7 +2849,6 @@ function animateDiceRoll(d1, d2, eventFace = null) {
   const bigEvDie = $('bdie3');
   const evFaces = Object.keys(EVENT_FACE);
   dies[0].classList.toggle('red-die', !!eventFace);
-  skinDiceCube($('bdie1'), !!eventFace);
   evDie.classList.toggle('hidden', !eventFace);
   bigEvDie.classList.toggle('hidden', !eventFace);
   // 舞台里从左到右：第一颗 → 事件骰 → 第二颗。行程递增；滚得最远的那颗最先离手、飞得最快，

@@ -4,12 +4,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import compression from 'compression';
 import { Server } from 'socket.io';
 import { Game } from './game.js';
 import { PLAYER_COLORS, COLOR_NAMES } from './constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+// 只压缩网页和脚本等文本，已编码的图片、字体和音频直接发送。
+app.use(compression());
 const staticOpts = {
   setHeaders(res, filePath) {
     // html/js/css 每次都向服务器校验新鲜度（ETag 304，代价极小）：

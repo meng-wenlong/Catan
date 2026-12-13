@@ -7,7 +7,7 @@ let mergeGeometries = null;
 let loading = null;
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// 页面空闲时预加载；失败（离线/老浏览器）返回 false，调用方保留插画
+// 选色时开始加载，直接进局时由棋盘触发。加载失败则保留插画。
 export function loadThree() {
   if (!loading) {
     loading = Promise.all([
@@ -49,11 +49,21 @@ export function makeRenderer(canvas) {
   return r;
 }
 
+// 同一舞台的各场演出共用一张环境贴图，WebGL 纹理不能跨上下文复用。
+const environments = new WeakMap();
 export function addLights(scene, renderer) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  if (!environments.has(renderer)) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    try {
+      environments.set(renderer, pmrem.fromScene(room, 0.04));
+    } finally {
+      room.dispose();
+      pmrem.dispose();
+    }
+  }
+  scene.environment = environments.get(renderer).texture;
   scene.environmentIntensity = 0.45;
-  pmrem.dispose();
   scene.add(new THREE.HemisphereLight('#ffe9cc', '#3a2817', 1.1));
   const key = new THREE.DirectionalLight('#fff0d8', 2.6); // 主光从左上前方打来，与插画光向一致
   key.position.set(-2, 2.6, 3);
@@ -206,6 +216,25 @@ function capsuleBetween(a, b, r, segs = 12) {
   return geo;
 }
 
+// 固定在同一父节点上的零件按材质合并，保留头部、斗篷和光晕各自的动画。
+function batchRigidParts(parent, movingPart) {
+  const groups = new Map();
+  for (const mesh of parent.children) {
+    if (!mesh.isMesh || mesh === movingPart) continue;
+    if (!groups.has(mesh.material)) groups.set(mesh.material, []);
+    groups.get(mesh.material).push(mesh);
+  }
+  for (const [material, parts] of groups) {
+    if (parts.length < 2) continue;
+    const geometry = mergeGeometries(parts.map((mesh) => {
+      mesh.updateMatrix();
+      return mesh.geometry.applyMatrix4(mesh.matrix);
+    }));
+    parent.remove(...parts);
+    parent.add(new THREE.Mesh(geometry, material));
+  }
+}
+
 export function buildRobber() {
   const M = robberMaterials();
   const T = textures();
@@ -262,6 +291,8 @@ export function buildRobber() {
     halos.push(halo);
   }
 
+  batchRigidParts(fig, cloak);
+  batchRigidParts(head);
   return {
     fig, head, cloak,
     setGlow(k) { // k≈1 常态；>1 更亮（颜色超过 1 由色调映射压向白热）

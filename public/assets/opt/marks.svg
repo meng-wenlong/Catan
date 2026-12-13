@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- 事件骰保留三色城门。门楼的屋顶轮廓和窗洞也能区分进步卡类别。 -->
+  <symbol id="ev-trade" viewBox="0 0 64 64">
+    <g fill="currentColor">
+      <path d="M31 17V3L47 7L34 12V17ZM6 20L32 12L58 20L62 29H2Z"/>
+      <path d="M3 31h10v2a5 5 0 0 1-10 0zm12 0h10v2a5 5 0 0 1-10 0zm12 0h10v2a5 5 0 0 1-10 0zm12 0h10v2a5 5 0 0 1-10 0zm12 0h10v2a5 5 0 0 1-10 0z"/>
+      <path d="M8 40H56V54H60V58H41V50A9 9 0 0 0 23 50V58H4V54H8Z"/>
+    </g>
+  </symbol>
+  <symbol id="ev-politics" viewBox="0 0 64 64">
+    <path fill="currentColor" fill-rule="evenodd" d="M4 7H10V13H15V7H21V18H18V24H26V18H30V24H34V18H38V24H46V18H43V7H49V13H54V7H60V19H57V53H61V58H41V45A9 9 0 0 0 23 45V58H3V53H7V19H4ZM11 25V35H15V25ZM49 25V35H53V25Z"/>
+  </symbol>
+  <symbol id="ev-science" viewBox="0 0 64 64">
+    <path fill="currentColor" d="M30 9V3H34V9Q49 11 51 28H13Q15 11 30 9ZM8 30H56V35H8Z"/>
+    <path fill="currentColor" fill-rule="evenodd" d="M11 38H53V53H58V58H40V49Q40 44 32 40Q24 44 24 49V58H6V53H11ZM15 42V51H19V42ZM45 42V51H49V42Z"/>
+  </symbol>
+  <symbol id="ev-ship" viewBox="0 0 64 64">
+    <path fill="currentColor" d="M30 4L48 8L34 13V39H30ZM25 12Q23 21 8 35Q17 33 26 35ZM38 15Q50 21 55 34L38 35Z"/>
+    <path fill="currentColor" d="M2 36Q30 43 62 36L51 49Q45 46 39 49T26 49T13 49Z"/>
+    <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4" d="M6 55Q12.5 51 19 55T32 55T45 55T58 55"/>
+  </symbol>
+
+  <symbol id="crown" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M1 6L7.5 11L12 3L16.5 11L23 6L20 17H4ZM4 18.5H20V21H4Z"/>
+  </symbol>
+  <symbol id="cards" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+      <path d="M7 19L2 7L7 5M10 18L9 3H19"/>
+      <rect x="13" y="6" width="10" height="15" rx="1.5" transform="rotate(10 18 13.5)"/>
+    </g>
+  </symbol>
+  <symbol id="progress" viewBox="0 0 24 24">
+    <path fill="currentColor" fill-rule="evenodd" d="M5 2H19Q20 2 20 4V20Q20 22 18 22H6Q4 22 4 20V4Q4 2 5 2ZM12 5L7 12L12 19L17 12Z"/>
+  </symbol>
+  <symbol id="trade" viewBox="0 0 24 24">
+    <path d="M3 8H21L16 3M21 16H3L8 21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>
+  </symbol>
+  <symbol id="build" viewBox="0 0 24 24">
+    <path fill="currentColor" fill-rule="evenodd" d="M1 11L12 1L23 11L21 13L12 5L3 13ZM4 14L12 7L20 14V22H15V16H9V22H4Z"/>
+  </symbol>
+</svg>

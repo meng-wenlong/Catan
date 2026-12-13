@@ -251,6 +251,9 @@ export function initBoard(svgElement, boardData, ck = false) {
   buildingEls.clear();
   tokenEls.clear();
   knightEls.clear();
+  lastPiecesArgs = lastCKArgs = null;
+  // 进局时准备基础建筑白模。骑士、大都会与城墙等首次出现时再加载。
+  for (const name of ['settlement', 'city']) getTintImage(`/assets/opt/piece-${name}-white.webp`);
 
   const xs = board.vertices.map((v) => v.x);
   const ys = board.vertices.map((v) => v.y);
@@ -373,16 +376,19 @@ export function initBoard(svgElement, boardData, ck = false) {
     }, hg);
     // 插画徽章（绳圈圆牌）+ 底部比例小签
     el('circle', { cx: hb.x + 0.02, cy: hb.y + 0.035, r: 0.33, fill: 'rgba(70,45,10,.22)' }, hg);
+    el('circle', { cx: hb.x, cy: hb.y, r: .3, fill: '#f6e3b3' }, hg);
     el('image', {
       href: `/assets/opt/harbor-${hb.type}.webp`,
       x: hb.x - 0.36, y: hb.y - 0.36, width: 0.72, height: 0.72,
       class: 'hex-img',
     }, hg);
+    // 北岸汇率置于港口上方，避开临海塔楼。
+    const rateY = hb.y + (hb.y < cy ? -.32 : .32);
     el('rect', {
-      x: hb.x - 0.13, y: hb.y + 0.25, width: 0.26, height: 0.16, rx: 0.08,
+      x: hb.x - 0.2, y: rateY - .105, width: 0.4, height: 0.21, rx: 0.075,
       class: 'rate-pill',
     }, hg);
-    const rate = el('text', { x: hb.x, y: hb.y + 0.365, class: 'harbor-text harbor-rate' }, hg);
+    const rate = el('text', { x: hb.x, y: rateY + .066, class: 'harbor-text harbor-rate' }, hg);
     rate.textContent = hb.type === 'any' ? '3:1' : '2:1';
     attachInspect(hg, { kind: 'harbor', idx });
   });
@@ -735,7 +741,7 @@ function positionLoupe(loupe, target) {
   loupe.style.top = `${top}px`;
 }
 
-// ---------- 完整卡浮层（手牌=图+下方文字；发展/进步卡=带框卡，文字叠进卡面文字框） ----------
+// ---------- 完整卡浮层（发展卡、进步卡只显示插画部分，说明区由文字撑开） ----------
 function ensureCardPreview() {
   if (cardPreviewEl) return cardPreviewEl;
   cardPreviewEl = document.createElement('div');
@@ -750,25 +756,16 @@ function showCardPreview(target, resolve) {
   if (!c) return;
   const cp = ensureCardPreview();
   cp.classList.toggle('boxed', !!c.boxed);
-  if (c.boxed) {
-    // 卡面自带边框与空文字框：整卡铺满，名称/说明叠进底部文字框
-    cp.innerHTML = '<div class="cp-frame"><img class="cp-img" alt=""><div class="cp-overlay"><div class="cp-name"></div><div class="cp-desc"></div></div></div>';
-    cp.querySelector('.cp-name').textContent = c.name || '';
-    cp.querySelector('.cp-desc').textContent = c.desc || c.sub || '';
-  } else {
+  if (!cp.firstElementChild) {
     cp.innerHTML = '<div class="cp-art"><img class="cp-img" alt=""></div>'
       + '<div class="cp-body"><div class="cp-name"></div><div class="cp-sub"></div><div class="cp-desc"></div></div>';
-    cp.querySelector('.cp-name').textContent = c.name || '';
-    const sub = cp.querySelector('.cp-sub');
-    sub.textContent = c.sub || ''; sub.style.display = c.sub ? '' : 'none';
-    const desc = cp.querySelector('.cp-desc');
-    desc.textContent = c.desc || ''; desc.style.display = c.desc ? '' : 'none';
   }
+  cp.querySelector('.cp-name').textContent = c.name || '';
+  cp.querySelector('.cp-sub').textContent = c.sub || '';
+  cp.querySelector('.cp-desc').textContent = c.desc || '';
   const img = cp.querySelector('.cp-img');
   img.src = c.img || '';
   positionCardPreview(cp, target);
-  // 首次图片未加载完时高度未知，加载后再定位一次
-  if (!img.complete) img.addEventListener('load', () => positionCardPreview(cp, target), { once: true });
   cp.classList.add('show');
 }
 
@@ -830,7 +827,6 @@ export function updatePieces(state, colors) {
   curState = state;
   curColors = colors;
   lastPiecesArgs = { state, colors };
-  onTintReady = rerenderTinted;
   hideLoupe();
   // 被移除的道路（外交官卡）
   for (const [eid, r] of [...roadEls]) {
@@ -864,7 +860,7 @@ export function updatePieces(state, colors) {
       variant = (metro ? 'metropolis' : 'city') + (walled ? '-walled' : '');
     }
     const existing = buildingEls.get(vid);
-    if (existing && existing.variant === variant && !existing.pending) continue;
+    if (existing && existing.variant === variant && existing.player === b.player && !existing.pending) continue;
     if (existing) existing.el.remove();
     const v = board.vertices[vid];
     const g = el('g', { class: 'piece-pop' }, layers.buildings);
@@ -885,7 +881,7 @@ export function updatePieces(state, colors) {
       pending = true;
     }
     attachInspect(g, { kind: 'building', vid: Number(vid) });
-    buildingEls.set(vid, { el: g, variant, pending });
+    buildingEls.set(vid, { el: g, variant, player: b.player, pending });
   }
 
   updateRobber(state.robber);
@@ -896,14 +892,24 @@ export function updatePieces(state, colors) {
 // ---------- 白模棋子实时染色（canvas multiply：白模 × 玩家色，结果缓存） ----------
 const tintCache = new Map(); // 'src|color' -> dataURL
 const tintImgs = new Map();  // src -> Image
-let onTintReady = null;      // 某张白模异步加载完成后触发重渲染
+let tintFrame = 0;
 let lastCKArgs = null;
 let lastPiecesArgs = null;
 
 // 白模异步加载完成后，重渲染棋子（基础棋子 + 骑士）
 function rerenderTinted() {
+  tintFrame = 0;
   if (lastPiecesArgs) updatePieces(lastPiecesArgs.state, lastPiecesArgs.colors);
   if (lastCKArgs) updateCKPieces(lastCKArgs.state, lastCKArgs.colors, lastCKArgs.onKnightClick);
+}
+
+function getTintImage(src) {
+  if (!tintImgs.has(src)) {
+    const img = new Image();
+    img.src = src;
+    tintImgs.set(src, img);
+  }
+  return tintImgs.get(src);
 }
 
 // 高亮选中的骑士（铁匠等多选进步卡用）
@@ -919,10 +925,10 @@ export function highlightKnights(vertexIds) {
 function tintedPiece(src, color, keepBelow = 0) {
   const key = `${src}|${color}|${keepBelow}`;
   if (tintCache.has(key)) return tintCache.get(key);
-  let img = tintImgs.get(src);
-  if (!img) { img = new Image(); img.src = src; tintImgs.set(src, img); }
+  const img = getTintImage(src);
   if (!img.complete || !img.naturalWidth) {
-    img.addEventListener('load', () => onTintReady && onTintReady(), { once: true });
+    // 同种白模可能被多位玩家共用，只挂一个回调，多张图同时到达也只重绘一次。
+    img.onload ??= () => { tintFrame ||= requestAnimationFrame(rerenderTinted); };
     return null;
   }
   const c = document.createElement('canvas');
@@ -947,12 +953,6 @@ function tintedPiece(src, color, keepBelow = 0) {
   tintCache.set(key, url);
   return url;
 }
-// 预加载全部白模，降低首次染色的等待
-for (const name of ['settlement', 'city', 'metropolis', 'knight1', 'knight2', 'knight3']) {
-  const s = `/assets/opt/piece-${name}-white.webp`;
-  const i = new Image(); i.src = s; tintImgs.set(s, i);
-}
-for (const w of ['city-wall', 'metropolis-wall']) { new Image().src = `/assets/opt/piece-${w}.webp`; }
 
 // 重绘骑士内容（内层，坐标相对外层定位组原点）：等级/染色变化或白模就绪时调用
 function drawKnightContent(rec, k, color) {
@@ -981,8 +981,7 @@ export function updateCKPieces(state, colors, onKnightClick) {
   curState = state;
   curColors = colors;
   lastCKArgs = { state, colors, onKnightClick };
-  onTintReady = rerenderTinted;
-  // 城墙已并入城市白模（piece-city-walled-white 等），不再单独画护环
+  // 城墙在建筑层随城市一同绘制
   layers.walls.innerHTML = '';
 
   // 骑士：染色白模，持久化元素 + transform 过渡（移动/驱逐平滑滑动，不再整层重建瞬移）。
@@ -1048,7 +1047,7 @@ export function updateCKPieces(state, colors, onKnightClick) {
   }
   syncBoardKnights(nextKnights, colors); // 3D 骑士按状态对齐（事件接管的移动/对战留给时间线）
 
-  // 大都会已并入建筑白模（piece-metropolis-white 等）；此处只画商人标记
+  // 此处只画商人标记
   layers.marks.innerHTML = '';
   if (state.ck.merchant) {
     const hex = board.hexes[state.ck.merchant.hex];
@@ -1109,6 +1108,7 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
     }
     // 🏰 vs ⚔️ 徽章挂在航线起点（右下角外海）下方
     const s0 = pt(0);
+    s0.x -= .45; // 给右下角的缩放键留出空间
     const badge = el('g', { style: 'cursor: help' }, layer);
     el('rect', { x: s0.x - 1.0, y: s0.y + 0.42, width: 2.0, height: 0.56, rx: 0.28, class: 'barb-badge-bg' }, badge);
     const vs = el('text', { x: s0.x, y: s0.y + 0.81, class: 'barb-badge-text' }, badge);
@@ -1129,8 +1129,9 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
   barbEls.dots.forEach((d, i) => d.classList.toggle('passed', i + 1 <= pos));
   const s = barbEls.pt(pos / track);
   barbEls.ship.style.transform = `translate(${s.x}px, ${s.y}px)`;
-  barbEls.vs.textContent = `🏰${strength} vs ⚔️${defense}`;
-  if (detail && barbEls.badgeTitle) barbEls.badgeTitle.textContent = detail;
+  const label = `🏰${strength} vs ⚔️${defense}`;
+  if (barbEls.vs.textContent !== label) barbEls.vs.textContent = label;
+  if (detail && barbEls.badgeTitle.textContent !== detail) barbEls.badgeTitle.textContent = detail;
   barbInfo = { strength, defense, pos, track, x: s.x, y: s.y };
   // 还差 1 步登陆：船身摇晃加剧、航线转红、登陆点警报、全场红色暗角
   const near = track - pos <= 1;
@@ -1158,7 +1159,7 @@ export function updateProgressDecks(decks, onOpen, mine) {
   }
   if (!deckEls) {
     layer.innerHTML = '';
-    deckEls = { pos: {}, count: {}, card: {}, prev: {}, pips: {}, onOpen: null };
+    deckEls = { pos: {}, count: {}, card: {}, prev: {}, pips: {}, levels: {}, onOpen: null };
     const cx = baseVB.x + 1.15;
     Object.entries(DECK_META).forEach(([track, meta], i) => {
       const x = cx;
@@ -1207,7 +1208,7 @@ export function updateProgressDecks(decks, onOpen, mine) {
   deckEls.onOpen = onOpen;
   for (const track of Object.keys(DECK_META)) {
     const n = decks[track] ?? 0;
-    deckEls.count[track].textContent = `×${n}`;
+    if (deckEls.prev[track] !== n) deckEls.count[track].textContent = `×${n}`;
     if (deckEls.prev[track] !== undefined && deckEls.prev[track] !== n) {
       const card = deckEls.card[track];
       card.classList.remove('bump');
@@ -1216,6 +1217,8 @@ export function updateProgressDecks(decks, onOpen, mine) {
     }
     deckEls.prev[track] = n;
     const lvl = mine?.[track]?.lvl ?? -1;
+    if (deckEls.levels[track] === lvl) continue;
+    deckEls.levels[track] = lvl;
     deckEls.pips[track].forEach((p, k) => {
       p.style.display = lvl < 0 ? 'none' : '';
       p.classList.toggle('on', k < lvl);
