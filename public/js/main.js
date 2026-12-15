@@ -3050,7 +3050,16 @@ function cardSceneSpec(ev) {
   };
 }
 // 3D 演出开场只亮卡名，规则说明不铺开（剧情本身就在演；想细看可悬停手牌放大卡面）
-function startCardScene(ev) { return playCardScene({ ...cardSceneSpec(ev), desc: '' }); }
+function startCardScene(ev) {
+  const spec = cardSceneSpec(ev);
+  if (ev.type === 'playDev') return playCardScene({ ...spec, desc: '' });
+  // 调试演示和实战共用同一入口，跳过或播完后才继续骰子与玩家选择。
+  const vp = ev.type === 'progressVP';
+  return new Promise((resolve) => spotlight({
+    ...spec, kind: 'card', progressCard: ev.card, dur: vp ? 3400 : 3600,
+    onShow: () => vp ? sfx.fanfare() : sfx.card(), onDone: resolve,
+  }));
+}
 function stepCardScene(ev) {
   animStep((done) => {
     const finish = () => { releaseSceneHold(); done(); };
@@ -3330,20 +3339,6 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
           done();
         });
         break;
-      case 'progressVP':
-        if (hasCardScene(ev.card)) { stepCardScene(ev); break; }
-        // 分数卡抽到即亮出：中央演出真实卡面
-        stepSpotlight({
-          kind: 'card',
-          title: `${S.players[ev.player].name} 抽到分数卡（+1 分）`,
-          img: `/assets/opt/progress-${ev.card}.webp`,
-          name: PROG_META[ev.card]?.name || '',
-          desc: PROG_META[ev.card]?.desc || '',
-          accent: TRACK_META[ev.deck]?.color,
-          dur: 3400,
-          onShow: () => sfx.fanfare(),
-        });
-        break;
       case 'defender':
         stepSpotlight({
           kind: 'banner',
@@ -3366,20 +3361,9 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
           onShow: () => sfx.fanfare(),
         });
         break;
+      case 'progressVP':
       case 'playProgress':
-        // 有 3D 小剧场的卡：先演故事，演完才放出受害者/宾客的选择框（sceneHold）
-        if (hasCardScene(ev.card)) { stepCardScene(ev); break; }
-        // 中央大卡演出（替代原先的小飞牌），给全桌留出反应时间
-        stepSpotlight({
-          kind: 'card',
-          title: `${S.players[ev.player].name} 打出进步卡`,
-          img: `/assets/opt/progress-${ev.card}.webp`,
-          name: PROG_META[ev.card]?.name || '',
-          desc: PROG_META[ev.card]?.desc || '',
-          accent: TRACK_META[ev.deck]?.color,
-          dur: 3600,
-          onShow: () => sfx.card(),
-        });
+        stepCardScene(ev);
         break;
       default:
         break;

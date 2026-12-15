@@ -111,9 +111,16 @@ async function checkRoom(fallback) {
   await page.locator('.prog-card').first().hover();
   await page.waitForSelector('#card-preview.show');
   assert(await page.locator('#card-preview .cp-desc').evaluate(el => el.scrollHeight <= el.clientHeight));
+  await page.mouse.move(10, 10);
+  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist']) {
+    await page.selectOption('#dev-scene', card);
+    await page.click('[data-act="scene"]');
+    await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
+    await page.click('#spotlight');
+    await page.waitForSelector('#spotlight', { state: 'hidden' });
+  }
   if (!fallback) {
-    await page.mouse.move(10, 10);
-    for (const card of ['merchant', 'inventor', 'barbarian', 'pillage']) {
+    for (const card of ['barbarian', 'pillage']) {
       await page.selectOption('#dev-scene', card);
       await page.click('[data-act="scene"]');
       await page.waitForSelector('#card-scene.show.badge canvas');
@@ -124,7 +131,31 @@ async function checkRoom(fallback) {
   await page.close();
 }
 
+// 预览与实战共用渲染器。逐张解码并跨过动作峰值，能发现缺图和绘制错误。
+async function checkCutins() {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
+  await page.goto(url + '/cutins.html');
+  const tabs = page.locator('nav button');
+  await page.waitForSelector('.pa-frame');
+  assert.equal(await tabs.count(), 25);
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    await page.waitForSelector('.pa-frame');
+    await page.locator('input[type=range]').evaluate(slider => {
+      for (const t of [600, 1280, 2100, 3600]) {
+        slider.value = t;
+        slider.dispatchEvent(new Event('input'));
+      }
+    });
+    assert.equal(await page.locator('output').textContent(), '3.6 / 4.2');
+  }
+  await page.close();
+}
+
 try {
+  await checkCutins();
   await checkRoom(false);
   await checkRoom(true);
   assert.deepEqual(errors, []);

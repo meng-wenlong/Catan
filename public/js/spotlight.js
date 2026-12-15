@@ -1,4 +1,5 @@
 import { ic, opt } from './icons.js';
+import { playProgressArt } from './progressArt.js';
 // 中央舞台：Master Duel 式的关键事件全屏演出队列。
 // 打出进步卡 / 野蛮人来袭 / 大都会等「关键时刻」依次在屏幕中央放大播放，
 // 给玩家留出思绪缓冲；点击任意处跳过当前一幕。队列串行，信息不会同时涌出。
@@ -51,6 +52,7 @@ function show(item) {
   st.className = `sp-${item.kind || 'banner'}`;
   st.style.setProperty('--sp-accent', item.accent || '#e6b345');
 
+  let stopArt;
   if (item.kind === 'card') {
     st.innerHTML = `
       <div class="sp-scrim"></div>
@@ -64,6 +66,7 @@ function show(item) {
           <div class="sp-desc">${esc(item.desc)}</div>
         </div>
       </div>`;
+    if (item.progressCard) stopArt = playProgressArt(st, item);
   } else if (item.kind === 'barbarian') {
     st.innerHTML = `
       <div class="sp-scrim heavy"></div>
@@ -99,6 +102,7 @@ function show(item) {
   const finish = () => {
     if (done) return;
     done = true;
+    stopArt?.();
     skipFn = null;
     st.classList.remove('show');
     st.classList.add('hide');

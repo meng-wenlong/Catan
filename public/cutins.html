@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>进步卡演出 · 卡坦岛</title>
+<style>
+@font-face{font-family:Glow;src:url("/fonts/GlowSansSC-Bold.woff2") format("woff2");font-weight:400 800}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 35%,#172632,#06090f 78%);color:#f4e8cd;min-height:100svh;display:grid;place-items:center;font:15px Glow,system-ui,sans-serif}
+main{width:min(96vw,129vh,1500px);padding:16px 0}
+header,nav,footer{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;margin-bottom:15px}
+h1{font:600 20px Glow,serif;letter-spacing:.18em;margin:0}
+button{background:none;border:1px solid #ffffff24;border-radius:5px;color:#cfd5df;padding:9px 17px;cursor:pointer;font:inherit}
+button:hover,button[aria-pressed=true]{color:#ffe5ae;border-color:#d5b36d;background:#dfb15816}
+#stage{aspect-ratio:16/9;position:relative;overflow:hidden;background:#080d14;box-shadow:0 0 0 1px #ccac7066,0 18px 62px #0007;cursor:pointer}
+.pa-frame{position:absolute;inset:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+footer{margin-top:16px;font-variant-numeric:tabular-nums;color:#aaaeb8}
+input{flex:1;min-width:30px;accent-color:#d9b977}
+#stage:fullscreen{height:100vh;width:100vw}
+#stage:fullscreen canvas{object-fit:contain}
+nav{flex-wrap:wrap;gap:6px} @media(max-width:1050px){header{flex-direction:column;align-items:start}button{padding:7px 9px;font-size:14px}footer,nav{gap:6px}footer{font-size:12px}main{width:96vw}}
+header{display:block}h1{margin-bottom:10px}
+nav button{font-size:14px;padding:5px 10px}
+nav button[data-track="科学"]{color:#a5e5c4}
+nav button[data-track="政治"]{color:#b4cefc}
+nav button[data-track="贸易"]{color:#ffdf9c}
+nav button[aria-pressed=true]{background:#e6b34529;color:white}
+@media(max-width:600px){nav{max-height:125px;overflow:auto}nav button{padding:4px 7px}}
+@media(max-height:530px) and (orientation:landscape){h1{display:none}nav{flex-wrap:nowrap;overflow:auto}nav button{flex:none}main{width:min(96vw,125vh)}}
+</style>
+<main>
+<header><h1>进步卡演出</h1><nav aria-label="选择进步卡"></nav></header>
+<div id="stage" title="点击暂停或继续"></div>
+<footer><button id="toggle">暂停</button><button id="again">重播</button><input type="range" aria-label="进度" min="0" max="4200" step="1" value="0"><output>0.0 / 4.2</output><button id="full">全屏</button></footer>
+</main>
+<script type="module" src="js/cutin-preview.js"></script>
+</html>
