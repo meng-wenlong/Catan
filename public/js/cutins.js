@@ -1,3 +1,4 @@
+import {drawSiege} from './siege.js';
 const W = 1600, H = 900, TAU = Math.PI*2;
 const {sin,cos,pow} = Math;
 const clamp = x => Math.max(0,Math.min(1,x));
@@ -30,6 +31,7 @@ export const scenes = [
   ['constitution', 'library', '政治', '#ffda83','宪法'],
   ['crane', 'harbor', '科学', '#ffdf86','起重机'],
   ['irrigation', 'valley', '科学', '#96eeff','灌溉'],
+  ['pillage','siegeCity','海盗来袭','#ffaf66','城市陷落'],
 ];
 const stage=document.createElement('div');
 stage.className='pa-frame';
@@ -52,7 +54,7 @@ const props={
 };
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
-  const version={alchemist:'?v=atelier1',wedding:'?v=4'};
+  const version={alchemist:'?v=atelier1',wedding:'?v=4',masterMerchant:'?v=2'};
   return '/assets/'+dir+'/'+name+'.webp'+(version[name]||'');
 }
 
@@ -184,23 +186,53 @@ function particles(id,t,burst,color) {
   }
   fx.restore();
 }
-function caption(id,t,color) {
-  const a=ease((t-1.12)/.48);
-  fx.save();fx.globalAlpha=a;
-  const g=fx.createLinearGradient(0,620,0,900);
-  g.addColorStop(0,'#03071000');g.addColorStop(1,'#030710ed');fx.fillStyle=g;fx.fillRect(0,620,W,280);
-  fx.translate(800,807+35*(1-a));
-  fx.textAlign='center';fx.shadowColor='#030812';fx.shadowBlur=14;
-  fx.font='bold 71px Glow, "Glow Sans SC", serif';fx.fillStyle='#fff3d5';fx.letterSpacing='11px';
-  fx.fillText(scenes[id][4],5,20);
-  fx.font='bold 23px Glow, "Glow Sans SC", serif';fx.fillStyle=color;fx.fillText(scenes[id][2],5,-64);
-  for(const s of [-1,1]){
-    fx.save();fx.scale(s,1);const line=fx.createLinearGradient(54,0,340,0);
-    line.addColorStop(0,'#ffde99');line.addColorStop(1,'#ffde9900');
-    fx.fillStyle=line;fx.fillRect(54,-74,290*a,2);
-    fx.translate(54,-73);fx.rotate(Math.PI/4);fx.fillRect(-4,-4,8,8);fx.restore();
+// 镜头、速度线和标题都从播放时间计算，暂停或拖动仍能重现同一帧。
+const title=document.createElement('div');
+title.className='pa-caption';
+const track=document.createElement('small');
+stage.append(title);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const portraitScreen=matchMedia('(orientation: portrait)');
+export const IMPACT_TIME=1.01;
+function cameraBeat(t,color){
+  const dt=t-IMPACT_TIME;
+  const motion=!reduced.matches;
+  const slam=motion && dt>=0 ? Math.exp(-dt*11) : 0;
+  const rush=motion ? smooth((t-.56)/.44)*(1-smooth((t-1)/.42)) : 0;
+  const intro=motion ? 1-ease(t/.78) : 0;
+  const closeUp=portraitScreen.matches && motion ? .42*(1-smooth((t-.76)/.72)) : 0;
+  const zoom=1+.32*intro+.115*rush+.066*slam+closeUp;
+  stage.style.setProperty('--camera','translate('+sin(102*dt)*slam*1.23+'vw,'+cos(79*dt)*slam*1.5+'vh) scale('+zoom+')');
+  stage.style.setProperty('--depth',1+.19*intro+.055*rush+.025*slam);
+  const reveal=motion?ease((dt-.035)/.31):1;
+  title.style.opacity=reveal*(1-smooth((t-3.81)/.33));
+  title.style.transform='translateY('+(1-reveal)*20+'px) scale('+(1+.56*(1-reveal)+.04*slam)+')';
+  if(!motion || dt<-.48 || dt>.62)return;
+
+  // 速度线从画面外缘向内聚拢，在落点翻转向外散开，中心给人物留白。
+  const expand=ease(dt/.63);
+  const strength=smooth((dt+.48)/.39)*(1-smooth(dt/.53));
+  fx.save();
+  fx.globalCompositeOperation='lighter';
+  fx.translate(W/2,H*.45);
+  fx.scale(1.55,1);
+  for(let i=0;i<94;i++){
+    const seed=i*.618034%1;
+    const r=260+seed*255+(1-strength)*230+expand*147;
+    fx.rotate(TAU/94);
+    fx.globalAlpha=strength*(.12+.46*seed);
+    fx.fillStyle=i%3?color:'#ffedc3';
+    fx.beginPath();fx.moveTo(r,0);fx.lineTo(r+130+seed*261,-2-seed*5);
+    fx.lineTo(r+280,2);fx.closePath();fx.fill();
+  }
+  if(dt>=0){
+    fx.globalAlpha=.75*(1-expand);
+    fx.strokeStyle=color;fx.shadowBlur=22;fx.shadowColor=color;
+    fx.lineWidth=4+12*slam;
+    fx.beginPath();fx.arc(0,0,120+expand*631,0,TAU);fx.stroke();
   }
   fx.restore();
+  glow(fx,800,410,940,color,.41*slam);
 }
 // 新人物整体运镜，道具特效在独立图层绘制。锚点为原画中的归一化坐标。
 function portrait(name,t,color) {
@@ -214,10 +246,10 @@ function portrait(name,t,color) {
   }else if(name==='intrigue'){
     x=725+34*t; y=454+settle; w=1362+490*(1-rise)+16*t;
   }else{
-    x=918+540*(1-rise)-26*t; y=455+settle; w=1368+19*t;
+    x=879+540*(1-rise)-21*t; w=1316+16*t; y=w/3+14+settle;
   }
   // 原画顶部贴边；让裁切线落在镜头外，左右穿出画面的衣饰渐隐。
-  if(name!=='wedding') y=Math.min(y,w/3-3);
+  if(name!=='wedding' && name!=='masterMerchant') y=Math.min(y,w/3-3);
   fx.save();
   fx.globalAlpha=rise;
   sprite(fx,images[name],x,y,w);
@@ -297,7 +329,19 @@ function coins(x,y,t) {
 
 let rig, fallback;
 function draw(id,t){
+  if(reduced.matches)t=2.35;
   const [name,place,,color]=scenes[id];
+  if(name==='pillage'){
+    (fallback?.canvas || actor).hidden=true;
+    fx.clearRect(0,0,W,H);
+    stage.style.setProperty('--depth','1');
+    if(reduced.matches)t=3.3;
+    drawSiege(bg,images,t,innerWidth/innerHeight);
+    const reveal=ease((t-2.58)/.45);
+    title.style.opacity=reveal*(1-smooth((t-3.86)/.34));
+    title.style.transform='scale('+(1+.38*(1-reveal))+')';
+    return;
+  }
   const enter=ease((t-.08)/.87), out=smooth((t-3.78)/.42);
   const hit=pulse(t,1.04,.24), burst=ease((t-.88)/.91);
   const drift=sin(t*2.3), shake=sin(t*57)*hit*5;
@@ -312,7 +356,7 @@ function draw(id,t){
     if(id<7) portrait(name,t,color);
     else illustrate(name,t,color);
     particles(id,t,burst,color);
-    caption(id,t,color);
+    cameraBeat(t,color);
     fade(out,t);
     return;
   }
@@ -372,7 +416,7 @@ function draw(id,t){
   }
   particles(id,t,burst,color);
   glow(fx,id===0?1170:id===1?390:413,id===2?610:335,990,color,.6*pulse(t,1.01,.082));
-  caption(id,t,color);
+  cameraBeat(t,color);
   fade(out,t);
 }
 function fade(out,t){
@@ -389,7 +433,9 @@ export async function prepareCutin(host,key,ev={}){
   const id=scenes.findIndex(([name])=>name===key);
   if(id<0)throw new Error('Unknown cut-in '+key);
   const current=++generation;
-  const files=[key,scenes[id][1],...(props[key]||[])];
+  const files=key==='pillage'
+    ? ['siegeCity','siegeGate','siegeCaptain','siegeFlag']
+    : [key,scenes[id][1],...(props[key]||[])];
   if(key==='merchantFleet')files.push('wave');
   if(key==='resourceMonopoly'||key==='tradeMonopoly'){
     const res=resourceNames.includes(ev.res)?ev.res:key==='tradeMonopoly'?'coin':'wood';
@@ -416,6 +462,13 @@ export async function prepareCutin(host,key,ev={}){
   for(const name of Object.keys(images))if(!files.includes(name))delete images[name];
   files.forEach((name,i)=>{images[name]=loaded[i]});
   eventData=ev;
+  track.textContent=scenes[id][2];
+  title.replaceChildren(track,scenes[id][4]);
+  title.style.setProperty('--track',scenes[id][3]);
+  stage.style.setProperty('--portrait-width',
+    (({alchemist:130,commercialHarbor:136,masterMerchant:143,spy:140,crane:125,roadBuilding:130,
+      merchant:132,merchantFleet:164,irrigation:131,medicine:137,inventor:134,smith:136,
+      mining:132,printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
   host.replaceChildren(stage);
   return t=>{if(current===generation)draw(id,t)};
 }

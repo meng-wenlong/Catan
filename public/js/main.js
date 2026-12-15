@@ -165,6 +165,11 @@ document.addEventListener('keydown', e => {
   if (!S || $('screen-game').classList.contains('hidden') || e.repeat || e.isComposing ||
       e.ctrlKey || e.altKey || e.metaKey || e.target.isContentEditable ||
       e.target.closest?.('input, textarea, select')) return;
+  if (!$('modal-improve').classList.contains('hidden')) {
+    if (e.key.toLowerCase() === 'h') toggleImproveDetails();
+    if (e.key === 'Escape') $('modal-improve').classList.add('hidden');
+    return;
+  }
   if (e.key === 'Escape') setGuide(false);
   else if (e.key.toLowerCase() === 'h' && !document.querySelector('.modal:not(.hidden), #opening')) toggleGuide();
 });
@@ -270,7 +275,7 @@ function buildDevPanel() {
     ['barbarian', '事件·海盗洗劫'], ['pillage', '事件·城市被摧毁'],
     ...Object.entries(PROG_META).map(([k, v]) => [k, `进步卡·${v.name}`]),
     ...Object.entries(DEV_META).map(([k, v]) => [`dev:${k}`, `发展卡·${v.name}`]),
-  ].filter(([k]) => hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  ].filter(([k]) => k === 'pillage' || hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 }
 
 const PROG_DECK_OF = {
@@ -1075,6 +1080,8 @@ function improveTrackData(t) {
 
 function openImproveModal() {
   if (!S || S.mode !== 'ck' || S.phase === 'setup') return;
+  setImproveDetails($('screen-game').classList.contains('guided'));
+  $('modal-improve').querySelector('.improve-box').scrollTop = 0;
   renderImproveModal(true);
   $('modal-improve').classList.remove('hidden');
 }
@@ -1091,41 +1098,75 @@ function renderImproveModal(force = false) {
     const meta = TRACK_META[t];
     const d = improveTrackData(t);
     const col = document.createElement('div');
-    col.className = 'imp-col';
-    col.style.setProperty('--imp-color', meta.color);
-    // 等级点：5 格，点亮到当前等级
+    col.className = `imp-col imp-${t}`;
+    const [perk, effect] = meta.perk3.split('：');
+    const commodity = RES_META[meta.com].name;
     const pips = Array.from({ length: 5 }, (_, k) => {
-      const badge = k === 2 ? '★' : (k === 3 ? mark('crown') : k + 1);
-      return `<span class="imp-pip${k < d.lvl ? ' on' : ''}">${badge}</span>`;
+      const level = k + 1;
+      const state = level <= d.lvl ? ' on' : level === d.lvl + 1 ? ' next' : '';
+      return `<span class="imp-pip${state}">${level}</span>`;
     }).join('');
-    // 各玩家等级一览（信息集中，不用挨个看玩家卡）
-    const others = S.players.map((p, i) => `<span class="imp-plvl" style="--pc:${p.color}" title="${esc(p.name)}">${p.improvements[t]}</span>`).join('');
+    const owner = d.metroMine ? '你' : d.metroName;
+    const metro = owner ? `持有者 · ${esc(owner)}` : '尚未建造';
     col.innerHTML = `
       <div class="imp-head">
-        <img src="/assets/opt/progress-${t}.webp" alt="">
-        <div class="imp-title">${meta.name}<small>用${RES_META[meta.com].name}升级</small></div>
+        <h3>${meta.name}</h3>
       </div>
-      <div class="imp-pips">${pips}</div>
-      <div class="imp-perks">
-        <span class="imp-perk" title="3 级 · ${esc(meta.perk3)}">★ ${esc(meta.perk3.split('：')[0])}</span>
-        <span class="imp-perk" title="4 级 · 率先达到获大都会（+2 分）">${mark('crown')}大都会${d.metroName ? ` · ${esc(d.metroName)}${d.metroMine ? '（你）' : ''}` : ''}</span>
-      </div>
-      <div class="imp-players">${others}</div>`;
+      <div class="imp-body">
+        <div class="imp-pips" aria-label="当前 ${d.lvl} 级，最高 5 级">${pips}</div>
+        <div class="imp-stock">${resIcon(meta.com)}${commodity}
+          <strong>${myIndex < 0 ? '' : `持有 ${d.have} 张`}</strong>
+        </div>
+        <div class="imp-perk${d.lvl >= 3 ? ' unlocked' : ''}">
+          ${ic('star')}<b>3 级 · ${perk}</b>
+          <span>${effect}</span>
+        </div>
+        <div class="imp-perk${d.metroMine ? ' unlocked' : ''}">
+          ${ic('crown')}<b>4 级 · 大都会</b><em>+2 分</em>
+          <span class="imp-owner">${metro}</span>
+        </div>
+        <div class="imp-players"><span>玩家等级</span></div>
+      </div>`;
+    const body = col.querySelector('.imp-body');
+    body.querySelector('.imp-owner').title = d.metroName || '率先达到 4 级并有可用城市时获得大都会';
+    const players = body.querySelector('.imp-players');
+    S.players.forEach((p, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'imp-plvl' + (i === myIndex ? ' mine' : '');
+      chip.style.setProperty('--pc', p.color);
+      chip.textContent = p.improvements[t];
+      chip.title = `${p.name}${i === myIndex ? '（你）' : ''} · ${p.improvements[t]} 级`;
+      chip.setAttribute('aria-label', chip.title);
+      players.appendChild(chip);
+    });
     const btn = document.createElement('button');
-    btn.className = 'btn primary imp-buy';
+    btn.className = 'btn imp-buy';
+    btn.disabled = !d.canBuy;
     if (d.maxed) {
-      btn.textContent = '已满级';
-      btn.disabled = true;
+      btn.classList.add('complete');
+      btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>已满级';
     } else {
-      btn.innerHTML = `${d.crane ? ic('hammer') : ''}升到 ${d.lvl + 1} 级 · ${d.cost} ${resIcon(meta.com)}`;
-      btn.disabled = !d.canBuy;
+      btn.innerHTML = `${d.crane ? ic('hammer') : ''}升至 ${d.lvl + 1} 级 <span>${resIcon(meta.com)} × ${d.cost}</span>`;
+      btn.setAttribute('aria-label', `${meta.name}升至 ${d.lvl + 1} 级，花费 ${d.cost} 张${commodity}`);
+      if (myIndex >= 0) btn.title = `持有 ${d.have} 张${commodity}，需要 ${d.cost} 张`;
       if (d.noCity && myIndex >= 0) btn.title = '需要至少拥有一座城市才能升级';
+      else if (d.have < d.cost) btn.title = `还差 ${d.cost - d.have} 张${commodity}`;
+      else if (d.crane) btn.title = '起重机已减免 1 张商品';
     }
     btn.onclick = () => send({ type: 'buyImprovement', track: t });
-    col.appendChild(btn);
+    body.appendChild(btn);
     box.appendChild(col);
   }
 }
+function setImproveDetails(expanded) {
+  $('improve-cols').classList.toggle('expanded', expanded);
+  $('imp-more').setAttribute('aria-expanded', String(expanded));
+  $('imp-more').title = expanded ? '收起详情（H）' : '升级详情（H）';
+}
+function toggleImproveDetails() {
+  setImproveDetails(!$('improve-cols').classList.contains('expanded'));
+}
+$('imp-more').onclick = toggleImproveDetails;
 $('btn-improve').onclick = () => openImproveModal();
 
 function renderStatus() {
@@ -2988,25 +3029,27 @@ function stepSpotlight(item) {
 }
 
 function stepRaidScene(ev) {
-  const raid = ev.type === 'barbarian';
-  const title = raid ? '野蛮人洗劫海岸' : `${S.players[ev.player].name} 的城市被摧毁`;
-  const sub = raid ? `兵力 ${ev.strength} · 防御 ${ev.defense}` : (ev.downgraded ? '城市降为村庄' : '城市被夷平');
+  if (ev.type === 'pillage') {
+    stepSpotlight({
+      kind: 'card', progressCard: 'pillage', ev, dur: 4200,
+      img: '/assets/opt/piece-city-white.webp', accent: '#eb9864',
+      title: `${S.players[ev.player].name} 的城市被摧毁`,
+      name: '城市陷落', desc: ev.downgraded ? '城市降为村庄' : '城市被夷平',
+      onShow: () => sfx.siegeRumble(),
+    });
+    return;
+  }
   const players = S.players;
-  const onShow = () => {
-    if (raid) { sfx.barbarian(false); return; }
-    if (ev.vertex != null) {
-      const pos = vertexPixelPosition(ev.vertex, $('board'));
-      if (pos) burstAt(pos.x, pos.y, 'fire');
-    }
-    shakeBoard();
-  };
+  const title = '野蛮人洗劫海岸';
+  const sub = `兵力 ${ev.strength} · 防御 ${ev.defense}`;
+  const onShow = () => sfx.barbarian(false);
   animStep(done => {
     const scene = playCardScene({
       card: ev.type, ev, players, name: title, desc: sub, accent: '#eb9864',
-      img: raid ? '/assets/opt/barbarian-ship.webp' : '/assets/opt/piece-city-white.webp', onShow,
+      img: '/assets/opt/barbarian-ship.webp', onShow,
     });
     if (scene) scene.then(done);
-    else spotlight({ ...ev, kind: raid ? 'barbarian' : 'banner', title, sub, icon: ic('fire'), dur: raid ? 5200 : 3000, onShow, onDone: done });
+    else spotlight({ ...ev, kind: 'barbarian', title, sub, dur: 5200, onShow, onDone: done });
   });
 }
 

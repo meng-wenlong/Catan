@@ -1,9 +1,8 @@
-// 城市与骑士：海岸洗劫与每座城市各自的损失结算。
-import { THREE, seg, easeInOut, easeOut, lerp } from './three-figures.js';
-import { SCENES, V3, ground } from './scene-registry.js';
+// 城市与骑士：海岸洗劫。单座城市陷落由 siege.js 绘制。
+import { THREE, seg, easeInOut, lerp } from './three-figures.js';
+import { SCENES, V3 } from './scene-registry.js';
 import * as K from './scene-kit.js';
-import { longship, fillSail, stronghold, cottage } from './raid-models.js';
-import { sfx } from './sfx.js';
+import { longship, fillSail, stronghold } from './raid-models.js';
 
 SCENES.barbarian = {
   light: 'night',
@@ -54,60 +53,6 @@ SCENES.barbarian = {
       ctx.shake(0.06);
       ctx.fx.smoke(V3(1.05, 0.32, -0.4), 16);
       ctx.say(`野蛮人洗劫海岸 · 兵力 ${ctx.ev.strength} 对 防御 ${ctx.ev.defense}`);
-    });
-  },
-};
-
-SCENES.pillage = {
-  light: 'day',
-  camera: { target: [0, 0.72, 0], dist: 4.5, elev: 0.35, width: 3.4 },
-  build(ctx) {
-    ground(ctx.world, 'pasture', 1.65);
-    const color = ctx.color(ctx.ev.player);
-    const city = stronghold(color);
-    const village = cottage(color);
-    village.visible = false;
-    ctx.world.add(city, village);
-    const pieces = city.children.map(mesh => ({ mesh, start: mesh.position.clone() }));
-    const rubble = new THREE.Group();
-    for (let i = 0; i < 18; i++) {
-      const block = K.stoneBlock(0.085 + (i % 3) * 0.018);
-      const a = i * 2.4;
-      block.position.set(Math.cos(a) * (0.48 + 0.07 * (i % 5)), 0.035, Math.sin(a) * 0.48);
-      block.userData.landing = block.position.clone();
-      block.rotation.set(i * 0.71, a, i * 0.18);
-      rubble.add(block);
-    }
-    ctx.world.add(rubble);
-    return { city, village, pieces, rubble, dur: 3.8 };
-  },
-  frame({ city, village, pieces, rubble }, t, dt, ctx) {
-    city.rotation.z = 0.035 * Math.sin(t * 30) * seg(t, 0.35, 0.65);
-    pieces.forEach(({ mesh, start }, i) => {
-      const fall = seg(t - i * 0.075, 0.65, 1.85);
-      const side = start.x < 0 ? -1 : 1;
-      mesh.rotation.z = -side * fall * fall * (0.85 + i * 0.13);
-      mesh.position.x = start.x + side * 0.16 * fall;
-      mesh.position.y = -0.72 * fall * fall;
-    });
-    rubble.children.forEach((block, i) => {
-      const k = seg(t, 0.78 + (i % 4) * 0.12, 1.65 + (i % 5) * 0.14);
-      block.visible = k > 0;
-      block.position.copy(block.userData.landing).multiplyScalar(easeOut(k));
-      block.position.y += (1 - k) * 0.35 + 1.8 * k * (1 - k);
-      block.rotation.z = i * 0.18 + k * Math.PI;
-    });
-    if (t >= 0.65) ctx.once('collapse', () => {
-      sfx.boom();
-      ctx.shake(0.13);
-      ctx.fx.smoke(V3(0, 0.2, 0), 20, 0.9, 0.55, '#ac957e');
-    });
-    const reveal = easeOut(seg(t, 1.85, 2.65));
-    city.scale.setScalar(1 - reveal);
-    village.visible = ctx.ev.downgraded && reveal > 0;
-    village.scale.setScalar(reveal);
-    if (t >= 2.1) ctx.once('result', () => {
-      ctx.say(ctx.tag(ctx.ev.player) + (ctx.ev.downgraded ? ' 的城市降为村庄' : ' 的城市被夷平'));
     });
   },
 };

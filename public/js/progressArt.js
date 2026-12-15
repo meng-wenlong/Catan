@@ -1,10 +1,11 @@
+import { sfx } from './sfx.js';
 // 加载期间保留普通卡面。图片失败、后台切换、快速跳过都不阻塞对局队列。
 export function playProgressArt(stage,item) {
   let raf=0, stopped=false;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const start=performance.now();
   let cancel;
-  import('./cutins.js').then(async ({prepareCutin,stopCutin})=>{
+  import('./cutins.js').then(async ({prepareCutin,stopCutin,IMPACT_TIME})=>{
     if(stopped)return;
     cancel=()=>stopCutin(false);
     const draw=await prepareCutin(stage.querySelector('.sp-cardbox'),item.progressCard,item.ev);
@@ -12,10 +13,16 @@ export function playProgressArt(stage,item) {
     stage.classList.add('sp-progress');
     const remaining=Math.max(1,item.dur-(performance.now()-start));
     const from=performance.now();
+    let sounded=false;
     function frame(now){
       if(stopped)return;
       const elapsed=(now-from)/remaining;
-      draw(reduced || remaining<1300 ? 2.35 : Math.min(3.82,.08+elapsed*3.74));
+      const t=.08+elapsed*3.74;
+      draw(reduced || remaining<1300 ? (item.progressCard==='pillage'?3.3:2.35) : Math.min(3.82,t));
+      if(!sounded && t>=IMPACT_TIME){
+        sounded=true;
+        if(!reduced && remaining>=1300 && t<IMPACT_TIME+.18 && !document.hidden)sfx.cutinImpact(item.progressCard);
+      }
       if(!reduced && remaining>=1300 && elapsed<1)raf=requestAnimationFrame(frame);
     }
     frame(from);

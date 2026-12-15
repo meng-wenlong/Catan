@@ -8,6 +8,7 @@
 <!-- 全站字体：未来荧黑 Glow Sans SC（自托管，见 fonts/README.md），预加载正文字重防闪字 -->
 <link rel="preload" href="/fonts/GlowSansSC-UI-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="cutins.css">
 </head>
 <body>
 
@@ -294,10 +295,15 @@
 
   <!-- 城市升级面板（城市与骑士；点棋盘左侧牌堆或底栏「升级」打开） -->
   <div id="modal-improve" class="modal hidden">
-    <div class="modal-box wide improve-box">
-      <h2><svg class="ui-mark" aria-hidden="true"><use href="/assets/opt/marks.svg#crown"/></svg> 城市升级</h2>
+    <div class="modal-box wide improve-box" role="dialog" aria-modal="true" aria-labelledby="improve-heading">
+      <div class="imp-toolbar">
+        <button id="imp-more" aria-expanded="false" aria-controls="improve-cols" aria-keyshortcuts="H" aria-label="升级详情" title="升级详情（H）">？<kbd>H</kbd></button>
+        <h2 id="improve-heading"><img src="/assets/icons/crown.webp" alt="">城市升级</h2>
+        <button class="modal-close imp-close" data-close="modal-improve" aria-label="关闭城市升级" title="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <div id="improve-cols"></div>
-      <button class="modal-close btn small" data-close="modal-improve">关闭</button>
     </div>
   </div>
 

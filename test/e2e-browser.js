@@ -82,6 +82,16 @@ async function checkRoom(fallback) {
   assert(await page.locator('#game-guide').isHidden());
   await page.click('#btn-guide');
   await page.click('#guide-close');
+  await page.click('#btn-improve');
+  assert.equal(await page.locator('.imp-buy:visible').count(), 3);
+  assert.equal(await page.locator('.imp-perk:visible').count(), 0);
+  await page.keyboard.press('h');
+  assert.equal(await page.locator('.imp-perk:visible').count(), 6);
+  assert(await page.locator('#game-guide').isHidden());
+  await page.click('#imp-more');
+  assert.equal(await page.locator('.imp-players:visible').count(), 0);
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#modal-improve').isHidden());
   await page.click('#log-head');
   await page.click('#chat-input');
   await page.keyboard.press('h');
@@ -112,21 +122,21 @@ async function checkRoom(fallback) {
   await page.waitForSelector('#card-preview.show');
   assert(await page.locator('#card-preview .cp-desc').evaluate(el => el.scrollHeight <= el.clientHeight));
   await page.mouse.move(10, 10);
-  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist']) {
+  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist', 'pillage']) {
     await page.selectOption('#dev-scene', card);
     await page.click('[data-act="scene"]');
     await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
+    const frame = await page.locator('#spotlight .pa-frame').boundingBox();
+    assert.deepEqual(frame, { x: 0, y: 0, ...page.viewportSize() });
     await page.click('#spotlight');
     await page.waitForSelector('#spotlight', { state: 'hidden' });
   }
   if (!fallback) {
-    for (const card of ['barbarian', 'pillage']) {
-      await page.selectOption('#dev-scene', card);
-      await page.click('[data-act="scene"]');
-      await page.waitForSelector('#card-scene.show.badge canvas');
-      await page.click('#card-scene', { position: { x: 60, y: 60 } });
-      await page.waitForSelector('#card-scene.hidden', { state: 'attached' });
-    }
+    await page.selectOption('#dev-scene', 'barbarian');
+    await page.click('[data-act="scene"]');
+    await page.waitForSelector('#card-scene.show.badge canvas');
+    await page.click('#card-scene', { position: { x: 60, y: 60 } });
+    await page.waitForSelector('#card-scene.hidden', { state: 'attached' });
   }
   await page.close();
 }
@@ -139,8 +149,12 @@ async function checkCutins() {
   await page.goto(url + '/cutins.html');
   const tabs = page.locator('nav button');
   await page.waitForSelector('.pa-frame');
-  assert.equal(await tabs.count(), 25);
+  assert.equal(await tabs.count(), 26);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await page.locator('.pa-frame').boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const tab of await tabs.all()) {
+    await page.click('#choose');
     await tab.click();
     await page.waitForSelector('.pa-frame');
     await page.locator('input[type=range]').evaluate(slider => {

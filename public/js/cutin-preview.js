@@ -1,12 +1,28 @@
-import {scenes,prepareCutin,stopCutin} from './cutins.js';
+import {sfx,initSfx} from './sfx.js';
+import {scenes,prepareCutin,stopCutin,IMPACT_TIME} from './cutins.js';
 const $=s=>document.querySelector(s);
 const stage=$('#stage'),slider=$('input'),nav=$('nav');
 const fromHash=()=>Math.max(0,scenes.findIndex(([key])=>key===location.hash.slice(1)));
 let selected=fromHash(),time=0,last=0,running=false,draw;
+initSfx();
+let idle;
+function controls(){
+  document.body.classList.remove('quiet');
+  clearTimeout(idle);
+  if(running && nav.hidden)idle=setTimeout(()=>document.body.classList.add('quiet'),1450);
+}
+function menu(open){
+  nav.hidden=!open;
+  $('#choose').setAttribute('aria-expanded',String(open));
+  controls();
+}
+$('#choose').onclick=()=>menu(nav.hidden);
+document.addEventListener('pointermove',controls);
+document.addEventListener('focusin',controls);
 const tabs=scenes.map(([key,,track,,title],i)=>{
   const btn=document.createElement('button');
   btn.textContent=title;btn.title=track;btn.dataset.track=track;
-  btn.onclick=()=>{history.replaceState(null,'','#'+key);select(i)};
+  btn.onclick=()=>{menu(false);history.replaceState(null,'','#'+key);select(i)};
   nav.append(btn);
   return btn;
 });
@@ -16,12 +32,12 @@ function render(){
   slider.value=time;
   $('output').value=(time/1000).toFixed(1)+' / 4.2';
 }
-function play(on){
-  running=on;last=performance.now();
+function play(on,auto=false){
+  running=on;last=performance.now();if(!auto)controls();
   $('#toggle').textContent=running?'暂停':'继续';
 }
-async function select(i,paused=false){
-  selected=i;time=0;draw=null;play(!paused);
+async function select(i,paused=false,auto=false){
+  selected=i;time=0;draw=null;play(!paused,auto);
   tabs.forEach((el,k)=>el.setAttribute('aria-pressed',String(k===i)));
   $('output').value='载入中';
   stopCutin();
@@ -35,18 +51,29 @@ async function select(i,paused=false){
 }
 function tick(now){
   if(running && draw && !document.hidden){
+    const previous=time;
     time+=Math.max(0,now-last);
-    if(time>=4200)select((selected+1)%scenes.length);
+    if(previous<IMPACT_TIME*1000 && time>=IMPACT_TIME*1000 && navigator.userActivation?.hasBeenActive
+      && !matchMedia('(prefers-reduced-motion: reduce)').matches)sfx.cutinImpact(scenes[selected][0]);
+    if(time>=4200){
+      const repeat=location.hash==='#pillage' && scenes[selected][0]==='pillage';
+      select(repeat?selected:(selected+1)%scenes.length,false,true);
+    }
     else render();
   }
   last=now;requestAnimationFrame(tick);
 }
 window.onhashchange=()=>select(fromHash());
-$('#toggle').onclick=stage.onclick=()=>play(!running);
+$('#toggle').onclick=()=>play(!running);
+stage.onclick=()=>{if(!nav.hidden)menu(false);else play(!running)};
 $('#again').onclick=()=>select(selected);
 slider.oninput=()=>{play(false);time=Number(slider.value);render()};
-$('#full').onclick=()=>stage.requestFullscreen?.();
-window.onkeydown=e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();play(!running)}};
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+document.onfullscreenchange=()=>$('#full').textContent=document.fullscreenElement?'退出全屏':'全屏';
+window.onkeydown=e=>{
+  if(e.key==='Escape')menu(false);
+  if(e.code==='Space'&&e.target===document.body){e.preventDefault();play(!running)}
+};
 await document.fonts.load('bold 71px Glow');
 select(selected,matchMedia('(prefers-reduced-motion: reduce)').matches);
 requestAnimationFrame(tick);

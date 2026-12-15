@@ -305,7 +305,7 @@ body {
   color: var(--text); font: 700 19px/1 var(--font-body); box-shadow: 0 2px 6px #1234;
 }
 #btn-guide:hover, #btn-guide[aria-pressed=true] { background: #fff; }
-#btn-guide kbd, #game-guide kbd {
+#btn-guide kbd, #game-guide kbd, #imp-more kbd {
   background: #71593b; color: white; padding: 1px 4px; border-radius: 4px;
   font: 600 11px/1.2 system-ui;
 }
@@ -1059,7 +1059,7 @@ img:is([src$="/progress-merchant.webp"],[src$="/progress-medicine.webp"],[src$="
   background: rgba(28,20,10,.93); color: #f0e6d0; border: 1px solid #6a4a1c;
   border-radius: 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
 }
-body:has(#card-scene.show, #spotlight.sp-progress.show) #dev-panel { visibility: hidden; }
+body:has(#card-scene.show, #spotlight.sp-progress.show, #modal-improve:not(.hidden)) #dev-panel { visibility: hidden; }
 #dev-panel.collapsed .dev-body { display: none; }
 #dev-panel .dev-head {
   padding: 6px 10px; font-weight: 700; display: flex; justify-content: space-between;
@@ -1445,37 +1445,114 @@ body:has(#card-scene.show, #spotlight.sp-progress.show) #dev-panel { visibility:
 /* 牌堆下方：自己的升级进度点（升级详情收进升级面板弹窗） */
 .pdeck-pip { fill: rgba(20,35,52,.45); stroke: rgba(255,255,255,.55); stroke-width: .02; transition: fill .3s; }
 
-/* 城市升级面板（弹窗；收纳原棋盘左列的升级轨道） */
-.improve-box { min-width: min(880px, 92vw); }
-#improve-cols { display: flex; gap: 14px; justify-content: center; align-items: stretch; }
+/* 城市升级面板 */
+#modal-improve { background:#08192999; backdrop-filter:blur(5px); }
+#modal-improve .improve-box {
+  width:min(900px,96vw); min-width:0; max-width:none; max-height:94dvh;
+  overflow:auto; padding:0 clamp(12px,2vw,24px) 22px;
+  border:1px solid #f9df9e; border-radius:20px;
+  box-shadow:0 18px 80px #040e2080,inset 0 0 0 4px #fff7e3,inset 0 0 0 5px #b387404a;
+}
+.imp-toolbar { position:relative; padding:22px 0 19px; }
+#improve-heading {
+  display:flex; justify-content:center; align-items:center; gap:9px;
+  font-size:25px; letter-spacing:.12em; color:#473320; margin:0;
+}
+#improve-heading img { width:35px; height:35px; object-fit:contain; }
+#improve-heading::before,#improve-heading::after {
+  content:""; width:14%; height:1px; margin:0 8px;
+  background:linear-gradient(90deg,transparent,#ae8141);
+}
+#improve-heading::after { transform:rotate(180deg); }
+.imp-close, #imp-more {
+  position:absolute; right:0; top:50%; transform:translateY(-50%); margin:0;
+  display:grid; place-items:center; width:34px; height:34px; cursor:pointer;
+  border:1px solid #8d69394a; border-radius:50%; background:#fffaf08c; color:#795936;
+}
+.imp-close:hover { background:#ebdbb7; }
+.imp-close svg,.imp-buy svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:2.4; }
+#improve-cols { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.imp-trade { --tone:#966016; --tint:#fbefd1; --scene:url('/assets/opt/improve-trade.webp?v=2'); }
+.imp-politics { --tone:#285889; --tint:#e3effb; --scene:url('/assets/opt/improve-politics.webp?v=2'); }
+.imp-science { --tone:#27684d; --tint:#e0f1e6; --scene:url('/assets/opt/improve-science.webp?v=2'); }
 .imp-col {
-  flex: 1; min-width: 0; max-width: 270px;
-  background: rgba(255,253,244,.72); border: 1px solid rgba(140,110,60,.22);
-  border-top: 5px solid var(--imp-color);
-  border-radius: 12px; padding: 12px 14px 14px;
-  display: flex; flex-direction: column; gap: 8px; text-align: left;
+  display:flex; flex-direction:column; overflow:hidden;
+  background:#fffdf6; border:1px solid #b69c704f; border-radius:14px;
+  box-shadow:0 4px 10px #69481a14; text-align:left;
 }
-.imp-head { display: flex; align-items: center; gap: 10px; }
-.imp-head img { width: 52px; height: 68px; object-fit: cover; border-radius: 7px; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
-.imp-title { font-size: 22px; font-weight: 800; color: var(--imp-color); display: flex; flex-direction: column; }
-.imp-title small { font-size: 13.5px; font-weight: 500; color: #8a7350; }
-.imp-pips { display: flex; gap: 6px; }
-.imp-pip {
-  flex: 1; text-align: center; padding: 6px 0; border-radius: 8px;
-  background: rgba(120,95,50,.12); color: #a08c66; font-weight: 700; font-size: 15.5px;
-  border: 1px solid rgba(120,95,50,.18);
+.imp-head {
+  height:96px; padding:13px 16px; display:flex; align-items:flex-end; justify-content:space-between;
+  position:relative; isolation:isolate; overflow:hidden; background:var(--scene) left center / 500% 100%;
+  color:#fff; text-shadow:0 2px 5px #0007;
 }
-.imp-pip.on { background: var(--imp-color); color: #fff; border-color: transparent; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
-.imp-perks { display: flex; gap: 6px; flex-wrap: wrap; }
-.imp-perk { font-size: 13.5px; color: #6b5a3e; line-height: 1.4; padding: 2px 8px; border-radius: 999px; background: rgba(107,90,62,.08); cursor: help; }
-.imp-players { font-size: 14.5px; color: #6b5a3e; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.imp-plvl {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 50%;
-  background: var(--pc); color: #fff; font-weight: 700; font-size: 12px;
-  text-shadow: 0 1px 2px rgba(0,0,0,.4); box-shadow: inset 0 -2px 3px rgba(0,0,0,.2);
+.imp-head::before {
+  content:""; position:absolute; z-index:-1; top:0; right:0; height:100%; aspect-ratio:3;
+  background:var(--scene) center / cover;
+  mask-image:linear-gradient(to right,transparent,#000 32%);
 }
-.imp-buy { margin-top: auto; font-size: 15.5px; }
+.imp-head h3 { margin:0; font-size:26px; line-height:1.17; letter-spacing:.1em; }
+#improve-cols:not(.expanded) :is(.imp-stock,.imp-perk,.imp-players) { display:none; }
+#imp-more { left:0; right:auto; font:700 18px/1 var(--font-body); padding-left:9px; }
+#imp-more:hover,#imp-more[aria-expanded=true] { background:#ebdbb7; }
+#imp-more kbd { position:absolute; bottom:-3px; right:-5px; }
+.imp-body { flex:1; padding:14px 16px 16px; display:flex; flex-direction:column; gap:12px; }
+.imp-stock { display:flex; align-items:center; gap:7px; font-size:15px; font-weight:700; }
+.imp-stock strong { margin-left:auto; font-size:13px; font-weight:500; color:#65543d; }
+.imp-body .res-ico { width:24px; height:24px; vertical-align:middle; object-fit:contain; margin:0; }
+.imp-pips { display:flex; align-items:center; justify-content:space-between; padding:1px 0 5px; container-type:inline-size; }
+.imp-pip { display:flex; align-items:center; justify-content:center; position:relative;
+  border-radius:50%; width:30px; height:30px; color:#776d5f; background:#f1ede4;
+  font:700 15px/1 var(--font-num); box-shadow:inset 0 0 0 1px #dcd3c0;
+}
+.imp-pip:not(:first-child)::before {
+  content:""; position:absolute; right:100%; width:calc((100cqw - 150px)/4 + 1px); height:3px; background:#dfd8c9;
+}
+.imp-pip.on { color:white; background:var(--tone); box-shadow:inset 0 1px 3px #ffffff40; }
+.imp-pip.on::before { background:var(--tone); }
+.imp-pip.next { background:var(--tint); color:var(--tone); box-shadow:inset 0 0 0 1.5px var(--tone); }
+.imp-perk { display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:2px 7px; align-items:center; }
+.imp-perk .ic { width:22px; height:22px; object-fit:contain; margin:0; }
+.imp-perk:not(.unlocked) .ic { filter:grayscale(1); opacity:.6; }
+.imp-perk b { font-size:14px; color:#514636; }
+.imp-perk.unlocked b { color:var(--tone); }
+.imp-perk em { color:var(--tone); background:var(--tint); padding:1px 7px; border-radius:5px; font-size:12px; font-style:normal; }
+.imp-perk span { grid-column:2/-1; font-size:13px; color:#76664f; line-height:1.5; }
+.imp-owner { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.imp-players { border-top:1px solid #e9e1d0; margin-top:auto; padding-top:12px;
+  display:flex; align-items:center; gap:4px; color:#75634b; font-size:12px; }
+.imp-players>span:first-child { margin-right:auto; white-space:nowrap; }
+.imp-plvl { color:#493d2b; display:flex; align-items:center; gap:3px; font-size:13px; font-weight:700; padding:2px 3px; }
+.imp-plvl::before { content:""; width:10px; height:10px; background:var(--pc); border-radius:50%; box-shadow:inset 0 0 0 1px #33241138; }
+.imp-plvl.mine { background:var(--tint); border-radius:5px; }
+.imp-buy.btn {
+  display:flex; align-items:center; justify-content:center; gap:8px; padding:0;
+  height:44px; border:0; font-size:15px; font-weight:700; border-radius:9px;
+  color:#fff; background:var(--tone);
+}
+.imp-buy span { display:flex; align-items:center; gap:3px; padding-left:9px; border-left:1px solid #ffffff6b; }
+.imp-buy:disabled { opacity:1; background:#eee9dd; color:#746956; box-shadow:none; }
+.imp-buy.complete { background:var(--tint); color:var(--tone); cursor:default; }
+@media(max-width:900px) {
+  #improve-cols { gap:8px; }
+  .imp-body { padding:12px 10px; }
+  .imp-players { gap:2px; }
+  .imp-plvl { padding:2px; }
+  .imp-perk span { font-size:12px; }
+}
+@media(max-width:740px) {
+  #modal-improve .improve-box { width:min(96vw,440px); padding-bottom:14px; }
+  .imp-toolbar { position:sticky; top:0; z-index:1; padding:12px 0; background:#faf2d9; }
+  #improve-heading { font-size:20px; }
+  #improve-heading::before,#improve-heading::after { width:7%; }
+  #improve-cols { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .imp-head { height:57px; padding:9px 13px; }
+  .imp-head h3 { font-size:22px; }
+  .imp-body { padding:10px 14px; gap:8px; }
+  .imp-pips { padding:0; }
+  .imp-buy.btn { height:38px; }
+  .imp-players { padding-top:8px; gap:6px; }
+  .imp-plvl { padding:2px 4px; }
+}
 /* 底栏升级按钮：有能买的升级时呼吸提醒 */
 #btn-improve.can-buy { animation: improve-pulse 1.6s ease-in-out infinite; }
 @keyframes improve-pulse {
@@ -1965,8 +2042,6 @@ body:has(#card-scene.show, #spotlight.sp-progress.show) #dev-panel { visibility:
   #roll-big .rb-dice { font-size: 34px; }
   #roll-big .rb-text { font-size: 23px; }
   #spotlight .sp-cardimg { height: 38vh; }
-  #improve-cols { flex-direction: column; align-items: stretch; }
-  .imp-col { max-width: none; }
   .modal-box, .modal-box.wide { padding: 16px; min-width: min(90vw, 460px); max-height: 94dvh; overflow: auto; }
   .res-pickers { flex-wrap: wrap; }
   #turn-label { display: none; }
@@ -2133,34 +2208,35 @@ body:has(#card-scene.show, #spotlight.sp-progress.show) #dev-panel { visibility:
   #card-scene .cx-beat { font-size: 17px; letter-spacing: 1px; }
 }
 
-/* 进步卡：独立宽屏舞台，卡名随插画绘制，保留出牌者和效果说明。 */
-#spotlight.sp-progress { overflow:hidden; }
-#spotlight.sp-progress .sp-scrim { background:#030810e8; }
+/* 全屏进步卡，界面文字独立于镜头。 */
+#spotlight.sp-progress { overflow:hidden; z-index:150; background:#040912; }
 #spotlight.sp-progress .sp-stage {
-  max-width:100vw; gap:clamp(4px,1.2vh,14px);
-  animation:none; transform:none; opacity:1;
+  width:100%; height:100%; max-width:none;
+  animation:none; transform:none; opacity:1; --caption-base:12%;
 }
 #spotlight.sp-progress .sp-title {
-  font-size:clamp(14px,2.5vh,22px); padding:3px 12px; color:#ffedcc;
-  max-width:96vw; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
+  position:absolute; z-index:2; left:0; top:max(4%,env(safe-area-inset-top));
+  background:linear-gradient(90deg,#050918dc,#07102199 80%,transparent);
+  border-radius:0; padding:.45em 2.4em .45em 1.2em; border-left:4px solid var(--sp-accent);
+  font-size:clamp(14px,2.45dvh,26px); color:#ffedcc; max-width:92vw;
+  text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
 }
-#spotlight .pa-frame {
-  position:relative; width:min(100vw,134vh,1600px); aspect-ratio:16/9;
-  box-shadow:0 0 36px #0009; background:#060b14;
-}
-#spotlight .pa-frame canvas { position:absolute; inset:0; width:100%; height:100%; }
+#spotlight.sp-progress .sp-cardbox { position:absolute; inset:0; }
 #spotlight.sp-progress .sp-name { display:none; }
 #spotlight.sp-progress .sp-info {
-  width:min(94vw,900px); max-width:none; background:none; box-shadow:none;
-  border:0; padding:0 12px;
+  position:absolute; bottom:max(2.5%,env(safe-area-inset-bottom)); z-index:2;
+  width:min(95vw,1050px); max-width:none; background:none; box-shadow:none;
+  border:0; padding:0; text-shadow:0 2px 5px #000;
 }
-#spotlight.sp-progress .sp-desc { font-size:clamp(14px,2.1vh,18px); color:#fff; text-wrap:pretty; }
-@media(max-height:540px) {
-  #spotlight .pa-frame { width:min(100vw,119vh); }
-  #spotlight.sp-progress .sp-desc { line-height:1.3; font-size:13px; }
+#spotlight.sp-progress .sp-desc { font-size:clamp(14px,2.2dvh,22px); color:white; text-wrap:balance; }
+@media(orientation:portrait) {
+  #spotlight.sp-progress .sp-info { bottom:7%; width:90vw; }
 }
-
-#spotlight.sp-progress.hide .sp-stage { opacity:0; transition:opacity .24s ease; }
+@media(max-height:540px) and (orientation:landscape) {
+  #spotlight.sp-progress .sp-stage { --caption-base:16%; }
+  #spotlight.sp-progress .sp-desc { line-height:1.25; font-size:13px; }
+}
+#spotlight.sp-progress.hide { opacity:0; transition:opacity .24s ease; }
 @media(prefers-reduced-motion:reduce) {
-  #spotlight.sp-progress.hide .sp-stage { transition:none; }
+  #spotlight.sp-progress.hide { transition:none; }
 }

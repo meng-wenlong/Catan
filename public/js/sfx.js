@@ -314,6 +314,22 @@ export const sfx = {
     tone({ freq: 1320, type: 'sine', dur: 0.14, gain: 0.13, when: 0.16 });
     tone({ freq: 1980, type: 'sine', dur: 0.2, gain: 0.08, when: 0.22 });
   },
+  siegeRumble() {
+    noise({ freq: 130, freq2: 550, q: .7, dur: .9, gain: .12 });
+    tone({ freq: 74, freq2: 49, type: 'triangle', dur: .95, gain: .12 });
+  },
+  // 进步卡定格：短低频下滑，叠加气流和明亮的泛音。
+  cutinImpact(key) {
+    if (key === 'pillage') {
+      this.boom();
+      noise({ freq: 760, freq2: 90, q: .6, dur: 1.2, gain: .16, when: .16 });
+      return;
+    }
+    tone({ freq: 141, freq2: 43, type: 'sine', dur: .48, gain: .22 });
+    noise({ freq: 1700, freq2: 160, q: .68, dur: .34, gain: .12 });
+    tone({ freq: 880, type: 'sine', dur: .52, gain: .045, when: .04 });
+    tone({ freq: 1320, type: 'sine', dur: .4, gain: .025, when: .065 });
+  },
   // 掷骰子：出手「唰」一声，之后按物理模拟给的事件表发声——
   // hits = [{ t, v }]，t 为秒，v 为 0-1 强度：重的是撞桌闷响（越重越响越低），轻的是桌面翻棱的「嗒」
   dice(hits = []) {
