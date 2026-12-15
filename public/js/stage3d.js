@@ -5,12 +5,14 @@ import {
   THREE, reduced, clamp01, lerp, easeInOut, easeOut, seg, spring,
   makeRenderer, addLights, textures, buildRobber, buildKnight, mixStance, setStance, addGait, applyKnightPose,
 } from './three-figures.js';
+import { buildMerchant } from './merchant.js';
+import { buildCaptain } from './captain.js';
 import { sfx } from './sfx.js';
 
 const TILT = 0.5; // 静帧用棋盘同款俯视角
 const S = {
   canvas: null, renderer: null, scene: null, cam: null, rim: null, red: null, gold: null,
-  robber: null, knights: {}, fx: [], mode: null, raf: 0, t0: 0, w: 0, h: 0,
+  robber: null, pirate: null, merchant: null, knights: {}, fx: [], mode: null, raf: 0, t0: 0, w: 0, h: 0,
   seven: null, chase: null, snapshots: new Map(), shake: { amp: 0, t0: 0 },
 };
 
@@ -71,7 +73,8 @@ function knightRig(level) {
 
 function showOnly(list) {
   const on = new Set(list);
-  for (const r of [S.robber, ...Object.values(S.knights)]) {
+  for (const r of [S.robber, S.pirate, S.merchant, ...Object.values(S.knights)]) {
+    if (!r) continue;
     r.root.visible = on.has(r);
     r.shadow.visible = on.has(r);
   }
@@ -545,6 +548,38 @@ export function robberSnapshot() {
   setup();
   if (S.renderer && !S.mode && !S.snapshots.has('robber')) makeRobberSnapshot();
   return S.snapshots.get('robber') || null;
+}
+
+export function merchantSnapshot(color) {
+  setup();
+  if (!S.renderer || S.mode) return null;
+  const key = 'merchant|' + color;
+  if (!S.snapshots.has(key)) {
+    if (!S.merchant) {
+      const model = buildMerchant();
+      S.merchant = { ...rigOf(model.fig), model };
+    }
+    S.snapshots.set(key, snapshot(S.merchant, 1, .48, () => {
+      S.merchant.model.setOwner(color);
+      S.merchant.model.head.rotation.y = -.24;
+      S.merchant.model.arm.rotation.x = -.32;
+      S.merchant.squash.scale.setScalar(.85);
+    }));
+  }
+  return S.snapshots.get(key);
+}
+
+export function pirateSnapshot() {
+  setup();
+  if (!S.renderer || S.mode) return null;
+  if (!S.snapshots.has('pirate')) {
+    const model = buildCaptain();
+    S.pirate = rigOf(model.fig);
+    S.snapshots.set('pirate', snapshot(S.pirate, 1, -.36, () => {
+      S.pirate.squash.scale.setScalar(.84);
+    }));
+  }
+  return S.snapshots.get('pirate');
 }
 
 // 骑士静帧（插画框 0.54 × 0.74），首次悬停时现做并缓存；演出进行中不打断，回退插画

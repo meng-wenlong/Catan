@@ -1,4 +1,4 @@
-// 棋盘 3D 层：强盗 + 骑士。透明 WebGL 画布叠在 svg#board 正上方（不接收指针），正交相机视野 =
+// 棋盘 3D 层：强盗、海盗、商人与骑士。透明 WebGL 画布叠在 svg#board 正上方（不接收指针），正交相机视野 =
 // SVG 当前可见区域，场景单位即棋盘单位，平移缩放只需重算相机。SVG 里的插画保留为透明命中区
 // （点击菜单/悬停放大镜照旧）；three 加载失败或不支持 WebGL 时插画原样显示。
 // 棋盘是俯视平面，「腾空」用屏幕上移 + 放大表达；前后遮挡按屏幕纵向位置排序。
@@ -9,9 +9,12 @@
 // 没有事件的变化（重连、逃兵等）直接按状态差补间。只做视觉，不碰规则。
 import {
   THREE, loadThree, reduced, clamp01, lerp, easeInOut, easeOut, spring, angleTo,
-  makeRenderer, addLights, textures, buildRobber, buildKnight, mixStance, setStance, addGait,
+  makeRenderer, addLights, textures, batchRigidParts, buildRobber, buildKnight, mixStance, setStance, addGait,
   applyKnightPose,
 } from './three-figures.js';
+import { buildMerchant } from './merchant.js';
+import { buildCaptain } from './captain.js';
+import { longship, fillSail } from './raid-models.js';
 
 const TILT = 0.5;            // 人像顶部朝镜头倾 ~29°，与插画棋子的俯视站立感一致
 const ROBBER_SCALE = 0.6;    // 模型高 1 → 棋盘单位 0.6（与原插画等高）
@@ -24,8 +27,8 @@ const EXPECT_TTL = 15000;    // 登记的事件迟迟未播（被打断）就放
 const B = {
   svg: null, board: null, getView: null, getState: null, robberEl: null, knightsLayer: null,
   canvas: null, ro: null, size: null, renderer: null, scene: null, camera: null,
-  raf: 0, idleTimer: 0, lastT: 0, firstSync: true, pendingKnights: null, pendingRobber: null,
-  robber: null, knights: new Map(), ghosts: new Set(), fx: [],
+  raf: 0, idleTimer: 0, lastT: 0, firstSync: true, pendingKnights: null, pendingMerchant: null, pendingRobber: null,
+  robber: null, pirate: null, merchant: null, ship: null, vessel: null, ashore: false, defenders: new Set(), knights: new Map(), ghosts: new Set(), fx: [],
   expectMoves: new Map(), expectChase: new Map(), chasePending: false, fleeSeq: -1, robberHeld: false, robberHeldAt: 0,
   lastChase: null, selected: new Set(),
 };
@@ -37,6 +40,16 @@ export function boardCanvas() { return B.canvas; }
 export function attachBoard3D({ svg, board, robberEl, knightsLayer, getView, getState }) {
   Object.assign(B, { svg, board, robberEl, knightsLayer, getView, getState });
   B.firstSync = true;
+  B.defenders.clear();
+  B.ship = null;
+  B.ashore = false;
+  if (B.pirate) {
+    B.pirate.token++;
+    B.pirate.action?.resolve();
+    B.pirate.action = null;
+    B.pirate.g = null;
+  }
+  syncBoardMerchant(null);
   B.pendingKnights = null;
   B.pendingRobber = null;
   B.expectMoves.clear();
@@ -104,6 +117,7 @@ function setupBoard() {
     B.robber.g = B.pendingRobber;
     B.pendingRobber = null;
   }
+  if (B.pendingMerchant) syncBoardMerchant(...B.pendingMerchant);
   if (B.pendingKnights) syncBoardKnights(...B.pendingKnights);
   renderNow();
 }
@@ -164,11 +178,11 @@ function newEnt(kind) {
   };
 }
 
-function createRobber() {
+function createRobber(pirate = false) {
   const ent = newEnt('robber');
-  ent.model = buildRobber();
-  ent.rig = makeRig(ent.model.fig, ROBBER_SCALE, 0.95);
-  ent.yaw = ent.restYaw = ROBBER_REST_YAW;
+  ent.model = pirate ? buildCaptain() : buildRobber();
+  ent.rig = makeRig(ent.model.fig, pirate ? .84 : ROBBER_SCALE, 0.95);
+  ent.yaw = ent.restYaw = pirate ? -.42 : ROBBER_REST_YAW;
   ent.cower = false;
   return ent;
 }
@@ -321,7 +335,11 @@ function frame(now) {
   const dt = Math.min(0.05, (now - (B.lastT || now)) / 1000);
   B.lastT = now;
   let busy = false;
-  const ents = [B.robber, ...B.knights.values(), ...B.ghosts];
+  if (B.ship) busy = stepShip(now);
+  else if (B.vessel) {
+    B.vessel.root.visible = B.vessel.shadow.visible = false;
+  }
+  const ents = [B.robber, B.pirate, B.merchant, ...B.knights.values(), ...B.ghosts];
   for (const ent of ents) {
     if (!ent || !ent.g) {
       if (ent?.rig) { ent.rig.root.visible = false; ent.rig.shadow.visible = false; }
@@ -357,7 +375,8 @@ function step(ent, now, dt) {
   const hv = ent.hover + (ent.hoverTarget - ent.hover) * Math.min(1, dt * 12);
   ent.hover = Math.abs(ent.hoverTarget - hv) < 0.002 ? ent.hoverTarget : hv;
   if (ent.hover !== ent.hoverTarget) busy = true;
-  if (ent.kind === 'robber') { if (robberBase(ent, P, now, dt)) busy = true; } else if (knightBase(ent, P, now, dt)) busy = true;
+  const basePose = ent.kind === 'knight' ? knightBase : figureBase;
+  if (basePose(ent, P, now, dt)) busy = true;
   const a = ent.action;
   if (a) {
     busy = true;
@@ -399,18 +418,23 @@ function easeYaw(ent, target, dt, rate = 6) {
   return moving;
 }
 
-function robberBase(ent, P, now, dt) {
+function figureBase(ent, P, now, dt) {
   commonBase(ent, P);
   const t = now / 1000;
   const idle = reduced ? 0 : 1;
   let busy = false;
+  if (ent === B.pirate && !B.ashore) {
+    P.grow *= .76;
+    P.shadowK = 0;
+  }
   P.lean = 0;
+  if (ent === B.merchant) P.offer = ent.hover + .08 * Math.sin(2.7*t) * idle;
   P.glow = 1 + 0.3 * Math.sin(t * 3.3) * idle + 1.6 * ent.hover;
   P.headY = 0.22 * Math.sin(t * 0.6 + 1) * idle * (1 - ent.hover);
   P.headX = 0.04 * Math.sin(t * 0.9) * idle;
   P.cloak = 0.025 * Math.sin(t * 1.3) * idle;
   P.sy *= 1 + 0.014 * Math.sin(t * 2.1) * idle;
-  let yawT = angleTo(ent.restYaw, 0, ent.hover);
+  let yawT = angleTo(ent.restYaw, ent === B.merchant ? .18 : 0, ent.hover);
   if (ent.cower) { // 被骑士打退：缩成一团发抖、低头、眼光乱闪，脸朝着骑士
     P.sy *= 0.86;
     P.x += Math.sin(t * 55) * 0.006 * idle;
@@ -459,13 +483,21 @@ function applyEnt(ent, P) {
   r.root.scale.setScalar(r.scale * P.grow);
   r.squash.scale.set(P.sx, P.sy * (1 - P.sink), P.sx);
   r.yaw.rotation.y = P.yaw;
-  if (ent.kind === 'robber') {
-    r.lean.rotation.set(P.lean, 0, P.roll);
+  r.lean.rotation.set(P.lean, 0, P.roll);
+  if (ent === B.merchant) {
+    ent.model.head.rotation.set(P.headX, P.headY, 0);
+    ent.model.arm.rotation.x = -.46 * P.offer;
+  } else if (ent.kind === 'robber') {
     ent.model.head.rotation.set(P.headX, P.headY, 0);
     ent.model.cloak.rotation.y = P.cloak;
-    ent.model.setGlow(P.glow);
+    if (ent === B.pirate) {
+      ent.model.stand.visible = B.ashore;
+      if (!B.ashore) {
+        r.root.position.z = B.vessel.deck.z;
+        r.lean.rotation.z += B.vessel.lean.rotation.z;
+      }
+    } else ent.model.setGlow(P.glow);
   } else {
-    r.lean.rotation.set(P.lean, 0, P.roll);
     applyKnightPose(ent.model, P);
   }
   const k = (1 / (1 + P.lift * 1.6)) * (1 - P.sink);
@@ -481,8 +513,211 @@ function applyEnt(ent, P) {
 }
 
 // ====================================================================
-// 强盗
+// 海盗
 // ====================================================================
+// SVG 保留航线、命中区和无 WebGL 时的插画。船体与甲板站位使用同一矩阵。
+function stepShip(now) {
+  const ship = B.ship;
+  if (!B.vessel) {
+    const hull = longship('#9c162d');
+    batchRigidParts(hull, hull.userData.sail);
+    B.vessel = { ...makeRig(hull, .59, 2.1), hull, deck: new THREE.Vector3() };
+  }
+  if (!ship.el.classList.contains('ship-3d')) ship.el.classList.add('ship-3d');
+  const v = B.vessel;
+  let point = ship.point;
+  if (ship.moving) {
+    ship.moving = ship.el.getAnimations().length > 0;
+    if (ship.moving) {
+      const m = new DOMMatrixReadOnly(getComputedStyle(ship.el).transform);
+      point = { x: m.e, y: m.f };
+    }
+  }
+  const t = reduced ? 0 : now / 1000;
+  v.root.visible = v.shadow.visible = true;
+  v.root.position.set(point.x, -point.y + .016*Math.sin(2*t), point.y*Z_PER_Y);
+  v.root.scale.setScalar(v.scale);
+  v.yaw.rotation.y = .26;
+  v.lean.rotation.z = .047*Math.sin(2*t);
+  v.lean.rotation.x = .045*Math.sin(1.6*t);
+  v.shadow.position.set(point.x, -point.y-.04, 0);
+  v.shadow.material.opacity = .48;
+  v.shadow.scale.set(1.36,.39,1);
+  fillSail(v.hull, t);
+  v.hull.localToWorld(v.deck.set(-.48,.102,.068));
+  if (!B.ashore) {
+    const captain = B.pirate ??= createRobber(true);
+    captain.g = { x: v.deck.x, y: -v.deck.y };
+  }
+  return ship.moving;
+}
+
+export function syncPirateShip(el, point) {
+  if (el && B.ship?.el === el && point.x === B.ship.point.x && point.y === B.ship.point.y) return;
+  B.ship = el ? { el, point, moving: true } : null;
+  if (!el && B.pirate) B.pirate.g = null;
+  kick();
+}
+
+// 登陆和毁城可能分属多次状态推送。海盗独立于强盗，等选城时留在岸边。
+export async function playBoardRaid(ev, ship, waiting, impact) {
+  if (!B.renderer || !B.size?.w || document.hidden || reduced || !ship) {
+    B.ashore = false;
+    B.ship?.el.removeAttribute('data-ashore');
+    kick();
+    return;
+  }
+  const pirate = B.pirate ??= createRobber(true);
+  const valid = guard(pirate);
+  const nearest = B.board.hexes.reduce((a, b) => dist(ship, a) < dist(ship, b) ? a : b);
+  // 靠近地块右侧落脚，给顶点上的建筑和中心数字留出空间。
+  const shore = { x: nearest.x + .54, y: nearest.y + .36 };
+  const pillage = ev.type === 'pillage';
+  const defender = ev.win && [...B.knights.values()]
+    .filter(k => ev.preview ? k.active : B.defenders.has(String(k.vid)))
+    .sort((a,b) => dist(a.g,shore) - dist(b.g,shore))[0];
+  const target = pillage ? vertexGround(ev.vertex) : defender?.g;
+  // 留出棋子底座的间距，避免压住城市或骑士。
+  const beside = target && { x: target.x + (target.x > shore.x ? -.48 : .48), y: target.y + .16 };
+  let timer;
+  const run = async () => {
+    if (!pillage || !B.ashore) {
+      B.ashore = true;
+      B.ship?.el.toggleAttribute('data-ashore', true);
+      pirate.g ??= ship;
+      pirate.restYaw = pirate.yaw = faceYaw(pirate.g, shore);
+      await robberHop(pirate, shore, { dur: 540, H: .25 });
+      if (!valid()) return;
+      shockRing(shore, '#7ceaff');
+    }
+    if (target) {
+      const from = pirate.g;
+      const steps = Math.max(1, Math.ceil(dist(from, beside) / 2.3));
+      for (let i = 1; i <= steps; i++) {
+        await robberHop(pirate, lerpPt(from, beside, i/steps), { dur: 350, H: .23 });
+        if (!valid()) return;
+      }
+      pirate.yaw = faceYaw(beside, target);
+      if (defender && !defender.action) {
+        play(defender, 560, (p,P) => {
+          defender.stanceK = defender.active ? 1 : 1 - p;
+          const k = Math.sin(p*Math.PI);
+          P.yaw = angleTo(P.yaw, faceYaw(target, beside), k);
+          mixStance(P, 'guard', 'thrust', k);
+          P.x += (beside.x-target.x)*.32*k;
+        });
+      }
+      await play(pirate, 260, (p,P) => {
+        const lunge = easeInOut(p);
+        P.x += (target.x-beside.x)*.46*lunge;
+        P.y += (target.y-beside.y)*.46*lunge;
+        P.lean = .35*lunge;
+        P.cloak += .5*lunge;
+        P.glow += 2*lunge;
+      });
+      if (!valid()) return;
+      flash(target.x, target.y, .26, ev.win ? '#8ceaff' : '#ffb348', .65);
+      shockRing(target, ev.win ? '#95eaff' : '#ff9a50');
+      if (pillage) dustRing(target, 16, .48, 1.4);
+    }
+    impact();
+    if (waiting()) {
+      // 同批有多个目标时直接前往下一座城，只有等玩家选择时才退回岸边。
+      if (pillage && B.getState()?.turn.state === 'barbarianLoss') await robberHop(pirate, shore, { dur: 560, H: .36 });
+      return;
+    }
+    const deck = B.vessel?.deck;
+    await robberHop(pirate, deck ? { x: deck.x, y: -deck.y } : ship, { dur: 620, H: .46, panic: !!ev.win });
+  };
+  // 隐藏标签页会暂停 rAF，不能因此卡住结算队列。
+  try {
+    await Promise.race([run(), new Promise(resolve => {
+      timer = setTimeout(() => {
+        if (valid()) {
+          pirate.token++;
+          pirate.action?.resolve();
+          pirate.action = null;
+          B.ashore = false;
+          pirate.g = null;
+        }
+        resolve();
+      }, 4500);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    if (valid() && !waiting()) {
+      B.ashore = false;
+      pirate.restYaw = -.4;
+    }
+    B.ship?.el.toggleAttribute('data-ashore', B.ashore);
+    kick();
+  }
+}
+
+// 商人只有一枚。重复状态、染色回调和重连只同步落点，不重复播放。
+export function syncBoardMerchant(mark, hexId, color) {
+  if (!mark) {
+    B.pendingMerchant = null;
+    if (B.merchant) {
+      const m = B.merchant;
+      m.token++;
+      m.action?.resolve();
+      m.action = m.g = m.hexId = null;
+      m.hover = m.hoverTarget = 0;
+      kick();
+    }
+    return;
+  }
+  if (!B.renderer) {
+    B.pendingMerchant = [mark, hexId, color];
+    return;
+  }
+  B.pendingMerchant = null;
+  if (!B.merchant) {
+    const m = B.merchant = newEnt('merchant');
+    m.model = buildMerchant();
+    m.rig = makeRig(m.model.fig, .67, .94);
+    m.yaw = m.restYaw = .4;
+  }
+  const m = B.merchant;
+  if (!mark.classList.contains('merchant-3d')) {
+    mark.classList.add('merchant-3d');
+    mark.addEventListener('pointerenter', () => { m.hoverTarget = 1; kick(); });
+    mark.addEventListener('pointerleave', () => { m.hoverTarget = 0; kick(); });
+  }
+  if (hexId === m.hexId && color === m.color) return;
+  const hex = B.board.hexes[hexId];
+  const target = { x: hex.x + .52, y: hex.y + .275 };
+  const moving = m.g && m.hexId !== hexId;
+  m.hexId = hexId;
+  m.color = color;
+  m.model.setOwner(color);
+  const alive = guard(m);
+  if (B.firstSync || reduced || document.hidden) {
+    m.action?.resolve();
+    m.action = null;
+    m.g = target;
+    kick();
+    return;
+  }
+  const arrive = async () => {
+    if (moving) await robberHop(m, target, { H: .46, dur: 880 });
+    else if (!m.g) {
+      m.g = target;
+      await dropIn(m);
+    }
+    if (!alive()) return;
+    shockRing(target, color, .8, 440);
+    const facing = m.yaw;
+    await play(m, 540, (p, P) => {
+      m.yaw = P.yaw = angleTo(facing, m.restYaw, easeOut(p));
+      P.offer = Math.sin(Math.PI*p);
+      P.headX += .15*P.offer;
+    });
+  };
+  return timed(arrive(), 2600);
+}
+
 // 落脚点（棋盘单位）。首次/后台/禁动画时直接落位，否则跳过去；驱逐后等逃窜事件再动
 export function moveBoardRobber(x, y) {
   const R = B.robber;
@@ -602,6 +837,7 @@ function markSelected(ent, on) {
 export function syncBoardKnights(knights, colors) {
   if (!B.renderer) { B.pendingKnights = [knights, colors]; return; }
   B.pendingKnights = null;
+  const actions = [];
   const instant = B.firstSync || reduced; // 进局/重连的第一帧：现有骑士直接站好，不播入场
   B.firstSync = false;
   pruneExpectations();
@@ -645,30 +881,31 @@ export function syncBoardKnights(knights, colors) {
         ent.vid = vid;
         B.knights.set(vid, ent);
         if (instant) ent.g = vertexGround(vid);
-        else { guard(ent); march(ent, pathPoints(k.player, from, vid)); }
+        else { guard(ent); actions.push(march(ent, pathPoints(k.player, from, vid))); }
       } else {
         ent = createKnight(vid, k, color);
         B.knights.set(vid, ent);
-        if (!instant) dropIn(ent);
+        if (!instant) actions.push(dropIn(ent));
       }
     }
     if (ent.color !== color) { ent.color = color; ent.model.setLook(color, ent.stanceK < 0.5); }
     if (k.level !== ent.level) {
       if (instant || k.level < ent.level) swapKnightModel(ent, k.level);
-      else promote(ent, k.level);
+      else actions.push(promote(ent, k.level));
     }
     const wasActive = ent.active;
     ent.active = k.active;
     if (B.expectChase.has(vid)) ent.stanceHold = 1; // 驱逐强盗的骑士：等演出播完再休整
-    else if (k.active && !wasActive && !instant && !ent.action) salute(ent);
+    else if (k.active && !wasActive && !instant && !ent.action) actions.push(salute(ent));
     markSelected(ent, B.selected.has(vid));
   }
   // 4) 剩下的失效骑士：被驱逐无处安置 / 逃兵交出 → 击倒消失
   for (const ent of stale) {
     if (instant) removeEnt(ent);
-    else knockOut(ent, { x: 0, y: -1 }, 0);
+    else actions.push(knockOut(ent, { x: 0, y: -1 }, 0));
   }
   kick();
+  if (actions.length) return timed(Promise.all(actions), 3000);
 }
 
 // ---------- 骑士通用动作 ----------
@@ -897,7 +1134,9 @@ export function expectBoardEvents(events) {
   if (!B.renderer) return;
   const now = performance.now();
   for (const ev of events) {
-    if (ev.type === 'knightMove') B.expectMoves.set(String(ev.to), { ev, at: now });
+    if (ev.type === 'barbarian') {
+      B.defenders = new Set([...B.knights].filter(([,k]) => k.active).map(([id]) => String(id)));
+    } else if (ev.type === 'knightMove') B.expectMoves.set(String(ev.to), { ev, at: now });
     else if (ev.type === 'knightChase') {
       B.expectChase.set(String(ev.vertex), { ev, at: now });
       B.chasePending = true;

@@ -54,7 +54,7 @@ const props={
 };
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
-  const version={alchemist:'?v=atelier1',wedding:'?v=4',masterMerchant:'?v=2'};
+  const version={alchemist:'?v=atelier1',wedding:'?v=5',masterMerchant:'?v=2'};
   return '/assets/'+dir+'/'+name+'.webp'+(version[name]||'');
 }
 
@@ -242,7 +242,7 @@ function portrait(name,t,color) {
   if(name==='medicine'){
     x=740-790*(1-rise)+13*t; y=451+settle; w=1350+20*t;
   }else if(name==='wedding'){
-    x=826+92*(1-smooth(t/1.6))-6*t; w=1332+18*t; y=w/3+16+settle;
+    x=826+92*(1-smooth(t/1.6))-6*t; w=1332+18*t; y=w/3+4+settle;
   }else if(name==='intrigue'){
     x=725+34*t; y=454+settle; w=1362+490*(1-rise)+16*t;
   }else{
@@ -261,7 +261,7 @@ function portrait(name,t,color) {
   fx.globalCompositeOperation='source-over';
   const anchor=(u,v)=>[x+w*(u-.5),y+w*(v-.5)*2/3];
   if(name==='medicine') bubbles(...anchor(.824,.36),t,color);
-  if(name==='wedding') petals(t,anchor(.385,.22),anchor(.575,.27));
+  if(name==='wedding') petals(t,anchor(.405,.265),anchor(.56,.33));
   if(name==='intrigue') gambit(...anchor(.75,.25),t,color);
   if(name==='masterMerchant') coins(...anchor(.19,.22),t);
   fx.restore();

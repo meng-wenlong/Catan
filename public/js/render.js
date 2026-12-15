@@ -1,9 +1,9 @@
 // SVG 棋盘渲染：地形、数字、港口、棋子、强盗、可点击热点
 import {
-  attachBoard3D, moveBoardRobber, boardRobberIntro, finishBoardRobberIntro,
+  syncBoardMerchant, syncPirateShip, playBoardRaid, attachBoard3D, moveBoardRobber, boardRobberIntro, finishBoardRobberIntro,
   boardViewChanged, syncBoardKnights, setKnightSelection,
 } from './board3d.js';
-import { robberSnapshot, knightSnapshot } from './stage3d.js';
+import { merchantSnapshot, robberSnapshot, pirateSnapshot, knightSnapshot } from './stage3d.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -249,6 +249,7 @@ export function initBoard(svgElement, boardData, ck = false) {
   svg.innerHTML = '';
   roadEls.clear();
   buildingEls.clear();
+  raids.clear();
   tokenEls.clear();
   knightEls.clear();
   lastPiecesArgs = lastCKArgs = null;
@@ -669,7 +670,7 @@ function describe(desc) {
     if (!barbInfo) return null;
     const left = Math.max(0, barbInfo.track - barbInfo.pos);
     return {
-      label: `野蛮人 · 强度 ${barbInfo.strength} vs 防御 ${barbInfo.defense} · 还差 ${left} 步登陆`,
+      label: `海盗船长 · 兵力 ${barbInfo.strength} vs 防御 ${barbInfo.defense} · ${left ? `还差 ${left} 步登陆` : '已靠岸'}`,
       color: '#c0392b', cx: barbInfo.x, cy: barbInfo.y, R: 0.42,
     };
   }
@@ -684,6 +685,16 @@ function producePiece(target, desc) {
   clone.classList.remove('piece-pop', 'road-pop', 'inspecting'); // 去掉入场/悬停动画，保留定位用的 inline transform
   clone.removeAttribute('id'); // 避免与原元素（如 #robber-piece）重复 id
   // 3D 棋子：镜片里换成同款静帧（休整的骑士由插画的 idle 样式灰化）
+  if (desc.kind === 'merchant' && target.classList.contains('merchant-3d')) {
+    const img = merchantSnapshot(d.color);
+    if (img) return { label: d.label, color: d.color, img };
+    clone.classList.remove('merchant-3d');
+  }
+  if (desc.kind === 'barbarian' && target.classList.contains('ship-3d')) {
+    clone.classList.remove('ship-3d');
+    const captain = pirateSnapshot();
+    if (captain) return { label: d.label, color: d.color, img: captain };
+  }
   const snap = desc.kind === 'robber' ? robberSnapshot()
     : desc.kind === 'knight' && curState?.ck?.knights?.[desc.vid]
       ? knightSnapshot(curState.ck.knights[desc.vid].level, curColors[curState.ck.knights[desc.vid].player]) : null;
@@ -734,7 +745,7 @@ function positionLoupe(loupe, target) {
   const LH = loupe.offsetHeight || 160;
   const gap = 14;
   let left = pr.right + gap;
-  if (left + LW > window.innerWidth - 6) left = pr.left - gap - LW;
+  if (target.classList.contains('barb-ship') || left + LW > window.innerWidth - 6) left = pr.left - gap - LW;
   left = Math.max(6, Math.min(left, window.innerWidth - LW - 6));
   const top = Math.max(6, Math.min(pr.top + pr.height / 2 - LH / 2, window.innerHeight - LH - 6));
   loupe.style.left = `${left}px`;
@@ -823,6 +834,46 @@ export function updateRobber(hexId) {
   moveBoardRobber(hex.x - 0.42, hex.y - 0.14); // 3D 强盗的落脚点（底座圆心）
 }
 
+// 服务器已结算，但船应先靠岸，城市也要等海盗抵达后再换成村庄或移除。
+const raids = new Map();
+export function expectRaids(events) {
+  for (const ev of events) {
+    if (ev.type === 'barbarian' || ev.type === 'pillage') raids.set(ev.seq, ev);
+  }
+}
+
+export async function showRaid(ev, onImpact) {
+  const current = board;
+  const waiting = () => curState?.turn.state === 'barbarianLoss'
+    || [...raids.keys()].some(seq => seq > ev.seq);
+  let hit = false;
+  const impact = () => {
+    if (hit || current !== board) return;
+    hit = true;
+    raids.delete(ev.seq);
+    if (ev.type === 'pillage' && lastPiecesArgs) {
+      updatePieces(lastPiecesArgs.state, lastPiecesArgs.colors);
+    }
+    onImpact();
+  };
+  try {
+    if (ev.preview && barbEls) placeShip(barbEls.pt(1), barbInfo.track);
+    // 等船真正靠岸再下船。切到后台时过渡可能暂停。
+    const sailing = barbEls?.ship.getAnimations()[0];
+    if (sailing && !document.hidden) {
+      await Promise.race([sailing.finished.catch(() => {}), new Promise(r => setTimeout(r, 950))]);
+    }
+    if (current === board) await playBoardRaid(ev, barbEls?.pt(1), waiting, impact);
+  } finally {
+    impact();
+    if (current === board && barbEls && !waiting()) {
+      const { pos, track } = curState.ck.barbarians;
+      const s = barbEls.pt(pos / track);
+      placeShip(s, pos);
+    }
+  }
+}
+
 export function updatePieces(state, colors) {
   curState = state;
   curColors = colors;
@@ -850,8 +901,16 @@ export function updatePieces(state, colors) {
     roadEls.set(eid, { el: g, pending: false });
   }
 
+  const held = new Set([...raids.values()].filter(e => e.type === 'pillage').map(e => String(e.vertex)));
+  for (const [vid, rec] of buildingEls) {
+    if (!state.buildings[vid] && !held.has(vid)) {
+      rec.el.remove();
+      buildingEls.delete(vid);
+    }
+  }
   // 建筑：村庄/城市/大都会染色白模；城墙用独立石色层叠加（不参与染色，便于区分）
   for (const [vid, b] of Object.entries(state.buildings)) {
+    if (held.has(vid)) continue;
     let variant = 'settlement';
     if (b.type === 'city') {
       const walled = state.ck && state.ck.walls && state.ck.walls[vid] !== undefined;
@@ -1045,23 +1104,27 @@ export function updateCKPieces(state, colors, onKnightClick) {
     rec.pos.style.cursor = '';
     setTimeout(() => rec.pos.remove(), 650);
   }
-  syncBoardKnights(nextKnights, colors); // 3D 骑士按状态对齐（事件接管的移动/对战留给时间线）
-
-  // 此处只画商人标记
-  layers.marks.innerHTML = '';
-  if (state.ck.merchant) {
-    const hex = board.hexes[state.ck.merchant.hex];
-    const g = el('g', { class: 'merchant-mark' }, layers.marks);
-    el('circle', {
-      cx: hex.x + 0.45, cy: hex.y - 0.45, r: 0.19, class: 'merchant-bg',
-      stroke: colors[state.ck.merchant.player],
-    }, g);
-    el('image', {
-      href: '/assets/opt/merchant.webp',
-      x: hex.x + 0.30, y: hex.y - 0.60, width: 0.3, height: 0.3, class: 'hex-img',
-    }, g);
-    attachInspect(g, { kind: 'merchant' });
+  // SVG 复用同一命中区，WebGL 不可用时保留原插画。
+  const merchant = state.ck.merchant;
+  let mark = layers.marks.firstElementChild;
+  if (merchant) {
+    if (!mark) {
+      mark = el('g', { class: 'merchant-mark' }, layers.marks);
+      el('circle', { r: .19, class: 'merchant-bg' }, mark);
+      el('image', { href: '/assets/opt/merchant.webp', x: -.15, y: -.15, width: .3, height: .3, class: 'hex-img' }, mark);
+      el('rect', { x: -.22, y: 0, width: .55, height: .82, fill: 'transparent' }, mark);
+      attachInspect(mark, { kind: 'merchant' });
+    }
+    const hex = board.hexes[merchant.hex];
+    mark.setAttribute('transform', `translate(${hex.x + .45} ${hex.y - .45})`);
+    mark.firstElementChild.setAttribute('stroke', colors[merchant.player]);
+  } else {
+    mark?.remove();
+    mark = null;
   }
+  const trade = syncBoardMerchant(mark, merchant?.hex, colors[merchant?.player]);
+  const knights = syncBoardKnights(nextKnights, colors);
+  return Promise.all([trade, knights]);
 }
 
 // ---------- 野蛮人航道（画在海面上，随棋盘缩放平移） ----------
@@ -1076,6 +1139,12 @@ function ensureBarbVignette() {
   return vignetteEl;
 }
 
+function placeShip(s, pos) {
+  barbEls.ship.style.transform = `translate(${s.x}px, ${s.y}px)`;
+  syncPirateShip(barbEls.ship, s);
+  if (barbInfo) Object.assign(barbInfo, s, { pos });
+}
+
 export function updateBarbarianTrack(ck, strength, defense, detail) {
   const layer = layers.barb;
   if (!layer) return;
@@ -1084,6 +1153,7 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
     layer.classList.remove('barb-near');
     if (vignetteEl) vignetteEl.classList.remove('show');
     barbEls = null;
+    syncPirateShip(null);
     return;
   }
   const { pos, track } = ck.barbarians;
@@ -1091,10 +1161,10 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
     layer.innerHTML = '';
     const { cx, cy, hexR } = isle;
     // 航线：从右下角外海出发，沿岛的东侧海带逆时针绕到东北岸登陆。
-    // 参数化取点（角度 40° → -50°，半径由外海渐收到近岸），t ∈ [0,1]
+    // 参数化取点（角度 40° → -33°，半径由外海渐收到近岸），t ∈ [0,1]
     const pt = (t) => {
-      const a = (Math.PI / 180) * (40 - 90 * t);
-      const r = hexR + 1.3 - 1.0 * t;
+      const a = (Math.PI / 180) * (40 - 73 * t);
+      const r = hexR + 1.3 - .45 * t;
       return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.92 };
     };
     const samples = [];
@@ -1126,16 +1196,18 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
       href: '/assets/opt/barbarian-ship.webp',
       x: -0.36, y: -0.22, width: 0.72, height: 0.48, class: 'hex-img',
     }, ship);
+    el('rect', { class: 'captain-hit', x: -.55, y: -.72, width: 1.1, height: .9, fill: 'transparent' }, ship);
     attachInspect(ship, { kind: 'barbarian' });
     barbEls = { pt, dots, ship, vs, badgeTitle };
   }
   barbEls.dots.forEach((d, i) => d.classList.toggle('passed', i + 1 <= pos));
-  const s = barbEls.pt(pos / track);
-  barbEls.ship.style.transform = `translate(${s.x}px, ${s.y}px)`;
+  const shownPos = raids.size || curState?.turn.state === 'barbarianLoss' ? track : pos;
+  const s = barbEls.pt(shownPos / track);
+  placeShip(s, shownPos);
   const label = `${strength} : ${defense}`;
   if (barbEls.vs.textContent !== label) barbEls.vs.textContent = label;
   if (detail && barbEls.badgeTitle.textContent !== detail) barbEls.badgeTitle.textContent = detail;
-  barbInfo = { strength, defense, pos, track, x: s.x, y: s.y };
+  barbInfo = { strength, defense, pos: shownPos, track, x: s.x, y: s.y };
   // 还差 1 步登陆：船身摇晃加剧、航线转红、登陆点警报、全场红色暗角
   const near = track - pos <= 1;
   layer.classList.toggle('barb-near', near);
@@ -1212,7 +1284,7 @@ export function updateProgressDecks(decks, onOpen, mine) {
   for (const track of Object.keys(DECK_META)) {
     const n = decks[track] ?? 0;
     if (deckEls.prev[track] !== n) deckEls.count[track].textContent = `×${n}`;
-    if (deckEls.prev[track] !== undefined && deckEls.prev[track] !== n) {
+    if (n < deckEls.prev[track]) { // 仅抽牌时弹动，打出后静默归堆
       const card = deckEls.card[track];
       card.classList.remove('bump');
       void card.getBoundingClientRect(); // 强制重算，重启动画

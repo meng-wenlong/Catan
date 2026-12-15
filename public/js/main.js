@@ -4,7 +4,7 @@ import {
   showVertexSpots, showEdgeSpots, showRobberSpots, showHexSpots,
   zoomAt, resetZoom, highlightProducingHexes, hexPixelPosition, vertexPixelPosition,
   updateBarbarianTrack, updateProgressDecks, deckPixelPosition, swapNumberTokens,
-  attachCardInspect,
+  attachCardInspect, expectRaids, showRaid,
 } from './render.js';
 import { initSfx, sfx } from './sfx.js';
 import { initSound, duckBgm } from './sound.js';
@@ -211,6 +211,8 @@ function exitSpectate(msg) {
   S = null;
   myRoomCode = null;
   lastSeq = 0;
+  lastBoardSeq = 0;
+  resetCardScenes();
   lastLogSeq = 0;
   pendingSelf = {};
   pendingCount = {};
@@ -272,10 +274,10 @@ function buildDevPanel() {
   });
   // 演示下拉：只列已有演出的卡（进步卡 + 发展卡）
   $('dev-scene').innerHTML = [
-    ['barbarian', '事件·海盗洗劫'], ['pillage', '事件·城市被摧毁'],
+    ['barbarian', '事件·击退海盗'], ['pillage', '事件·城市被摧毁'],
     ...Object.entries(PROG_META).map(([k, v]) => [k, `进步卡·${v.name}`]),
     ...Object.entries(DEV_META).map(([k, v]) => [`dev:${k}`, `发展卡·${v.name}`]),
-  ].filter(([k]) => k === 'pillage' || hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  ].filter(([k]) => k === 'barbarian' || k === 'pillage' || hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 }
 
 const PROG_DECK_OF = {
@@ -287,7 +289,9 @@ const PROG_DECK_OF = {
 function demoCardScene(key) {
   if (!key || !S) return;
   if (key === 'barbarian' || key === 'pillage') {
-    stepRaidScene({ type: key, strength: 4, defense: 2, player: 0, downgraded: true });
+    const city = Object.entries(S.buildings).find(([, b]) => b.type === 'city');
+    if (!S.ck || (key === 'pillage' && !city)) return toast('请在城市与骑士模式中建城后预览');
+    stepRaidScene({ type: key, preview: true, win: key === 'barbarian', strength: 4, defense: key === 'barbarian' ? 4 : 2, vertex: Number(city?.[0]), player: city?.[1].player, downgraded: true });
     return;
   }
   const dev = key.startsWith('dev:');
@@ -768,7 +772,7 @@ function registerBoardEvents() {
   const seen = Math.max(lastSeq, lastBoardSeq);
   const fresh = S.events.filter((e) => e.seq > seen);
   for (const e of fresh) lastBoardSeq = Math.max(lastBoardSeq, e.seq);
-  if (fresh.length) expectBoardEvents(fresh);
+  if (fresh.length) { expectBoardEvents(fresh); expectRaids(fresh); }
 }
 
 let lastPendingSeq = 0; // 登记游标独立于 lastSeq：状态到达即登记，playEvents 稍后才推进 lastSeq
@@ -885,6 +889,8 @@ socket.on('returnToLobby', () => {
   }
   boardReady = false;   // 下一局需重新 initBoard
   lastSeq = 0;
+  lastBoardSeq = 0;
+  resetCardScenes();
   lastPendingSeq = 0;
   lastLogSeq = 0;
   firstLogSeq = 0;
@@ -987,7 +993,6 @@ socket.on('sbTimer', ({ sbRemaining }) => {
   sbDeadlineAt = Number.isFinite(sbRemaining) ? Date.now() + sbRemaining : null;
 });
 
-const colors = () => S.players.map((p) => p.color);
 const isMyTurn = () => S.phase === 'play' && S.turn.player === myIndex;
 // 特别建设阶段（5-6 人）：当前建设窗口是否轮到我
 const mySpecialBuild = () => !!S && S.phase === 'play' && S.turn.state === 'specialBuild'
@@ -1005,16 +1010,22 @@ function updateSpectatorUI() {
   $('btn-spec-leave').classList.toggle('hidden', !hide);
 }
 
+function renderBoard(state) {
+  const palette = state.players.map(p => p.color);
+  updatePieces(state, palette);
+  const actions = state.mode === 'ck' ? updateCKPieces(state, palette, onKnightClick) : null;
+  renderBarbBar(state);
+  return actions;
+}
+
 function renderAll() {
-  updatePieces(S, colors());
-  if (S.mode === 'ck') updateCKPieces(S, colors(), onKnightClick);
+  if (!progressBoards.size) renderBoard(S);
   if (progAction?.card === 'smith') highlightKnights(progAction.sel); // 重渲染后重新套用选中高亮
   // 被间谍/大亨盯上时，脉冲高亮自己正被偷的那类卡
   const spyPick = S.mode === 'ck' ? S.ck?.pick : null;
   $('dev-cards').classList.toggle('being-spied', !!(spyPick && S.turn.state === 'pickProgress' && spyPick.from === myIndex));
   $('hand-cards').classList.toggle('being-spied', !!(spyPick && S.turn.state === 'pickCards' && spyPick.from === myIndex));
   renderStatus();
-  renderBarbBar();
   renderPlayers();
   renderHand();
   renderDevCards();
@@ -1027,28 +1038,28 @@ function renderAll() {
 }
 
 // ---------- 野蛮人航道（画在棋盘海面上，见 render.js） ----------
-function renderBarbBar() {
-  if (S.mode !== 'ck' || S.phase === 'setup') {
+function renderBarbBar(state) {
+  if (state.mode !== 'ck' || state.phase === 'setup') {
     updateBarbarianTrack(null);
     updateProgressDecks(null);
     return;
   }
-  const strength = Object.values(S.buildings).filter((b) => b.type === 'city').length;
-  const defense = Object.values(S.ck.knights).filter((k) => k.active)
+  const strength = Object.values(state.buildings).filter((b) => b.type === 'city').length;
+  const defense = Object.values(state.ck.knights).filter((k) => k.active)
     .reduce((s, k) => s + k.level, 0);
   // 各玩家的城市数（兵力目标）与激活骑士防御贡献（悬浮明细）
   const detail = `野蛮人兵力（城市总数） ${strength}\n骑士总防御 ${defense}\n──────────\n`
-    + S.players.map((p, i) => {
-      const cities = Object.values(S.buildings).filter((b) => b.player === i && b.type === 'city').length;
-      const def = Object.values(S.ck.knights).filter((k) => k.player === i && k.active).reduce((s, k) => s + k.level, 0);
+    + state.players.map((p, i) => {
+      const cities = Object.values(state.buildings).filter((b) => b.player === i && b.type === 'city').length;
+      const def = Object.values(state.ck.knights).filter((k) => k.player === i && k.active).reduce((s, k) => s + k.level, 0);
       return `${p.name}：城市 ${cities} · 防御 ${def}`;
     }).join('\n');
-  updateBarbarianTrack(S.ck, strength, defense, detail);
+  updateBarbarianTrack(state.ck, strength, defense, detail);
   // 牌堆下画自己的升级进度点；点牌堆打开升级面板（观战者只看牌堆数量）
   const mine = myIndex < 0 ? null : Object.fromEntries(TRACKS.map((t) => [t, {
-    lvl: S.players[myIndex].improvements[t],
+    lvl: state.players[myIndex].improvements[t],
   }]));
-  updateProgressDecks(S.ck.decks, () => openImproveModal(), mine);
+  updateProgressDecks(state.ck.decks, () => openImproveModal(), mine);
   renderImproveModal(); // 面板开着时跟随状态刷新
 }
 
@@ -3029,27 +3040,30 @@ function stepSpotlight(item) {
 }
 
 function stepRaidScene(ev) {
-  if (ev.type === 'pillage') {
-    stepSpotlight({
-      kind: 'card', progressCard: 'pillage', ev, dur: 4200,
-      img: '/assets/opt/piece-city-white.webp', accent: '#eb9864',
-      title: `${S.players[ev.player].name} 的城市被摧毁`,
-      name: '城市陷落', desc: ev.downgraded ? '城市降为村庄' : '城市被夷平',
-      onShow: () => sfx.siegeRumble(),
-    });
-    return;
-  }
-  const players = S.players;
-  const title = '野蛮人洗劫海岸';
-  const sub = `兵力 ${ev.strength} · 防御 ${ev.defense}`;
-  const onShow = () => sfx.barbarian(false);
-  animStep(done => {
-    const scene = playCardScene({
-      card: ev.type, ev, players, name: title, desc: sub, accent: '#eb9864',
-      img: '/assets/opt/barbarian-ship.webp', onShow,
-    });
-    if (scene) scene.then(done);
-    else spotlight({ ...ev, kind: 'barbarian', title, sub, dur: 5200, onShow, onDone: done });
+  animStep(async done => {
+    let cutin;
+    try {
+      if (ev.type === 'barbarian') sfx.barbarian(ev.win);
+      await showRaid(ev, () => {
+        if (ev.type !== 'pillage') {
+          toast(`${ev.win ? '海盗被击退' : '海盗登陆'} · 兵力 ${ev.strength} · 防御 ${ev.defense}`);
+          return;
+        }
+        // 海盗抵达城市时切入原过场，回船与过场同时进行。
+        cutin = new Promise(resolve => spotlight({
+          kind: 'card', progressCard: 'pillage', ev, dur: 4200,
+          img: '/assets/opt/piece-city-white.webp', accent: '#eb9864',
+          title: `${S.players[ev.player].name} 的城市被摧毁`,
+          name: '城市陷落', desc: ev.downgraded ? '城市降为村庄' : '城市被夷平',
+          onShow: () => sfx.siegeRumble(), onDone: resolve,
+        }));
+      });
+      await cutin;
+    } catch (err) {
+      console.warn('海盗登陆显示失败', err);
+    } finally {
+      done();
+    }
   });
 }
 
@@ -3059,12 +3073,22 @@ const SCENE_EVENTS = new Set(['playProgress', 'playDev', 'progressVP']);
 let sceneHold = 0;
 let sceneHoldAt = 0;
 let lastSceneSeq = 0;
+// 每次打牌保留对应的棋盘快照，后续推送不能在过场期间抢先移动棋子。
+const progressBoards = new Map();
+function resetCardScenes() {
+  progressBoards.clear();
+  sceneHold = lastSceneSeq = 0;
+}
 function registerCardScenes() {
   const seen = Math.max(lastSeq, lastSceneSeq);
   for (const ev of S.events) {
     if (ev.seq <= seen) continue;
     lastSceneSeq = Math.max(lastSceneSeq, ev.seq);
-    if (SCENE_EVENTS.has(ev.type) && hasCardScene(ev.card)) { sceneHold++; sceneHoldAt = Date.now(); }
+    if (ev.type === 'playProgress') progressBoards.set(ev.seq, S);
+    if (SCENE_EVENTS.has(ev.type) && (ev.type !== 'playDev' || hasCardScene(ev.card))) {
+      sceneHold++;
+      sceneHoldAt = Date.now();
+    }
   }
 }
 const sceneHolding = () => {
@@ -3100,14 +3124,36 @@ function startCardScene(ev) {
   const vp = ev.type === 'progressVP';
   return new Promise((resolve) => spotlight({
     ...spec, kind: 'card', progressCard: ev.card, dur: vp ? 3400 : 3600,
-    onShow: () => vp ? sfx.fanfare() : sfx.card(), onDone: resolve,
+    onShow: vp ? () => sfx.fanfare() : undefined, onDone: resolve,
   }));
 }
+async function showProgressBoard(ev) {
+  const state = progressBoards.get(ev.seq);
+  if (!state) return; // 炼金术士由掷骰冻结窗口接管，换局时也会清空快照。
+  try {
+    const knights = renderBoard(state);
+    const pieces = $('board').getAnimations({ subtree: true })
+      .filter(a => ['piece-pop', 'knight-promote', 'knight-knock'].includes(a.animationName));
+    if (!document.hidden) await Promise.allSettled([knights, ...pieces.map(a => a.finished)]);
+  } finally {
+    if (progressBoards.get(ev.seq) === state) {
+      progressBoards.delete(ev.seq);
+      if (!progressBoards.size && S && S !== state) renderBoard(S);
+    }
+  }
+}
+
 function stepCardScene(ev) {
   animStep((done) => {
     const finish = () => { releaseSceneHold(); done(); };
     const p = startCardScene(ev);
-    if (p) { p.then(finish); return; }
+    if (p) {
+      p.then(() => {
+        if (ev.type === 'playProgress') return showProgressBoard(ev);
+      })
+        .catch(err => console.warn('卡牌演出失败', err)).finally(finish);
+      return;
+    }
     // 3D 不可用：回退平面大卡
     const spec = cardSceneSpec(ev);
     spotlight({ kind: 'card', title: spec.title, img: spec.img, name: spec.name, desc: spec.desc, accent: spec.accent, dur: 3600, onShow: () => sfx.card(), onDone: finish });
@@ -3367,11 +3413,7 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         });
         break;
       case 'barbarian':
-        if (ev.win) {
-          stepSpotlight({ kind: 'barbarian', ...ev, dur: 5200, onShow: () => sfx.barbarian(true) });
-        } else {
-          stepRaidScene(ev);
-        }
+        stepRaidScene(ev);
         break;
       case 'pillage':
         stepRaidScene({ ...ev, downgraded: S.buildings[ev.vertex]?.type === 'settlement' });
@@ -3419,7 +3461,7 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
       const { player, deck } = ev;
       animStep((done) => {
         // 新卡藏到飞牌落地才出现（revealProgress）；无动画则立即结清
-        if (!flyProgressCard(deck, player, false, null, () => revealProgress(player))) {
+        if (!flyProgressCard(deck, player, () => revealProgress(player))) {
           floatOverPlayer(player, `${ic('cardback')}+1`);
           revealProgress(player);
         }
@@ -3915,31 +3957,24 @@ function sparkleAt(x, y, tone = '') {
   }
 }
 
-// 进步卡飞行动画：从棋盘上的牌堆飞向玩家面板（reverse 表示打出后飞回牌堆底）
-// cardId 传入具体卡 id（打出/分数卡，已公开）时飞真实卡面；否则飞牌堆背（色底+徽记，不剧透抽到什么）
-function flyProgressCard(deck, playerIdx, reverse = false, cardId = null, onArrive = null) {
+// 只有抽牌从牌堆飞向玩家，始终显示牌背。
+function flyProgressCard(deck, playerIdx, onArrive) {
   const meta = TRACK_META[deck];
   const deckPos = deckPixelPosition(deck, $('board'));
   const panel = $(`player-card-${playerIdx}`);
   if (!meta || !deckPos || !panel) return false;
   const r = panel.getBoundingClientRect();
-  const panelPos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  const [from, to] = reverse ? [panelPos, deckPos] : [deckPos, panelPos];
+  const from = deckPos;
+  const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   const f = document.createElement('div');
-  f.className = 'fly-progcard';
-  if (cardId) {
-    f.style.backgroundImage = `url(/assets/opt/progress-${cardId}.webp)`;
-  } else {
-    f.classList.add('back');
-    f.style.background = meta.color;
-    const em = document.createElement('img');
-    em.src = `/assets/opt/progress-${deck}.webp`;
-    f.appendChild(em);
-  }
+  f.className = 'fly-progcard back';
+  f.style.background = meta.color;
+  const em = document.createElement('img');
+  em.src = `/assets/opt/progress-${deck}.webp`;
+  f.appendChild(em);
   f.style.left = `${from.x}px`;
   f.style.top = `${from.y}px`;
   document.body.appendChild(f);
-  // 发牌：从牌堆抬起后甩向玩家面板（打出后回牌堆则反向，收进牌堆底）
   f.animate(tossKeyframes(from, to, { dur: 1300, pre: 'deal', targetScale: 0.6, fadeOut: true }), {
     duration: 1300, easing: 'linear', fill: 'both',
   });

@@ -1,5 +1,5 @@
 import { sfx } from './sfx.js';
-// 加载期间保留普通卡面。图片失败、后台切换、快速跳过都不阻塞对局队列。
+// 打出进步卡直接进入过场，加载期间只显示标题和说明。图片失败、后台切换、快速跳过都不阻塞对局队列。
 export function playProgressArt(stage,item) {
   let raf=0, stopped=false;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,7 +26,11 @@ export function playProgressArt(stage,item) {
       if(!reduced && remaining>=1300 && elapsed<1)raf=requestAnimationFrame(frame);
     }
     frame(from);
-  }).catch(err=>console.warn('进步卡插画载入失败',err));
+  }).catch(err=>{
+    if(stopped)return;
+    console.warn('进步卡插画载入失败',err);
+    if(item.ev?.type==='playProgress')stage.querySelector('.sp-title').textContent = item.title+' · '+item.name;
+  });
   return ()=>{
     stopped=true;
     cancelAnimationFrame(raf);

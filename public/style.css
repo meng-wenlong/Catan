@@ -1385,6 +1385,9 @@ body:has(#card-scene.show, #spotlight.sp-progress.show, #modal-improve:not(.hidd
 }
 .barb-step.passed { fill: rgba(255,120,80,.75); stroke: #ffb08c; }
 .barb-ship { transition: transform .9s ease; }
+.barb-ship.ship-3d image { opacity: 0; }
+.barb-ship:not(.ship-3d) .captain-hit { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .barb-ship { transition: none; } }
 .barb-ship-bg { fill: rgba(20,35,52,.72); stroke: rgba(255,255,255,.65); stroke-width: .03; }
 .barb-ship-ico { font-size: .34px; text-anchor: middle; }
 .barb-badge-bg { fill: rgba(20,35,52,.62); stroke: rgba(255,255,255,.35); stroke-width: .025; }
@@ -1560,8 +1563,7 @@ body:has(#card-scene.show, #spotlight.sp-progress.show, #modal-improve:not(.hidd
   50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.65), 0 0 14px 4px rgba(255,196,60,.75); }
 }
 
-/* 进步卡飞行动画（牌堆 ↔ 玩家面板） */
-/* 进步卡飞卡：两段式（牌堆/手处长出 → 飞向目标），带真实卡面 / 牌堆背美术。256:341≈0.75 */
+/* 抽进步卡时，牌背从牌堆飞向玩家面板。 */
 .fly-progcard {
   position: fixed; left: 0; top: 0; z-index: 66; pointer-events: none;
   width: 46px; height: 61px; margin: -30.5px 0 0 -23px; border-radius: 6px; overflow: hidden;
@@ -1631,6 +1633,8 @@ body:has(#card-scene.show, #spotlight.sp-progress.show, #modal-improve:not(.hidd
   paint-order: stroke; stroke: rgba(90,60,0,.75); stroke-width: .015;
   pointer-events: none;
 }
+.merchant-mark:not(.merchant-3d) rect { display: none; }
+.merchant-mark.merchant-3d > :is(circle, image) { display: none; }
 .merchant-bg { fill: #fbf3da; stroke-width: .04; }
 .merchant-ico { font-size: .24px; text-anchor: middle; pointer-events: none; }
 

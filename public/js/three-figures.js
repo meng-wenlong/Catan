@@ -1,4 +1,4 @@
-// 3D 棋子公共部分：three.js 加载、材质、程式化模型（强盗 + 三级骑士，无外部模型文件）与骑士姿态。
+// 3D 棋子公共部分：three.js 加载、材质、程式化模型（强盗、海盗与三级骑士，无外部模型文件）与骑士姿态。
 // 模型约定：高约 1、底座圆心在原点、正面朝 +Z。棋盘层（board3d.js）与中央演出（stage3d.js）共用。
 
 export let THREE = null;
@@ -209,7 +209,7 @@ function hoodGeometry() {
   return geo;
 }
 
-function capsuleBetween(a, b, r, segs = 12) {
+export function capsuleBetween(a, b, r, segs = 12) {
   const p1 = new THREE.Vector3(...a);
   const p2 = new THREE.Vector3(...b);
   const dir = p2.clone().sub(p1);
@@ -220,7 +220,7 @@ function capsuleBetween(a, b, r, segs = 12) {
 }
 
 // 固定在同一父节点上的零件按材质合并，保留头部、斗篷和光晕各自的动画。
-function batchRigidParts(parent, movingPart) {
+export function batchRigidParts(parent, movingPart) {
   const groups = new Map();
   for (const mesh of parent.children) {
     if (!mesh.isMesh || mesh === movingPart) continue;

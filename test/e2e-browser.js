@@ -1,6 +1,7 @@
 // 另开终端运行 npm start 后执行 node test/e2e-browser.js。使用本机 Chrome 及单人调试房。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { Game } from '../server/game.js';
 
 const url = process.env.URL || 'http://127.0.0.1:3000';
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -43,7 +44,7 @@ async function measureIdle(page) {
 
 async function checkRoom(fallback) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => { console.error(e); errors.push(e.message); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
   if (fallback) await page.route('**/vendor/three/**', route => route.abort());
   await page.goto(url + '/?dev&new');
@@ -122,7 +123,34 @@ async function checkRoom(fallback) {
   await page.waitForSelector('#card-preview.show');
   assert(await page.locator('#card-preview .cp-desc').evaluate(el => el.scrollHeight <= el.clientHeight));
   await page.mouse.move(10, 10);
-  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist', 'pillage']) {
+  // 实战打出军阀。状态已经激活骑士，但棋子必须等过场完全消失才开始敬礼。
+  await page.click('#btn-build');
+  await page.click('#btn-knight');
+  await page.locator('.vertex-spot').first().click();
+  await page.waitForSelector('.knight-piece.idle', { state: 'attached' });
+  await page.locator('.prog-card:has(img[src$="progress-warlord.webp"])').click();
+  // 观察过场加载期间的短暂节点，避免只检查 canvas 就绪后的最终画面。
+  await page.evaluate(() => {
+    window.cardFlashes = [];
+    window.cardObserver = new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        const sel = '.sp-cardimg, .fly-progcard';
+        if (node.matches?.(sel) || node.querySelector?.(sel)) window.cardFlashes.push(node.className);
+      }
+    });
+    window.cardObserver.observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByText('确定打出', { exact: true }).click();
+  await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
+  assert.deepEqual(await page.evaluate(() => {
+    window.cardObserver.disconnect();
+    return window.cardFlashes;
+  }), []);
+  assert.equal(await page.locator('.knight-piece.idle').count(), 1);
+  if (fallback) await page.click('#spotlight');
+  await page.waitForSelector('.knight-piece.active', { state: 'attached' });
+  assert.equal(await page.locator('#spotlight.show, #spotlight.hide').count(), 0);
+  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist']) {
     await page.selectOption('#dev-scene', card);
     await page.click('[data-act="scene"]');
     await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
@@ -131,20 +159,92 @@ async function checkRoom(fallback) {
     await page.click('#spotlight');
     await page.waitForSelector('#spotlight', { state: 'hidden' });
   }
-  if (!fallback) {
-    await page.selectOption('#dev-scene', 'barbarian');
+  // 登陆在棋盘上完成，只有城市陷落才播放全屏过场。
+  const ship = page.locator('.barb-ship');
+  assert.equal(await ship.evaluate(el => el.classList.contains('ship-3d')), !fallback);
+  assert.equal(await ship.locator('image').evaluate(el => getComputedStyle(el).opacity), fallback ? '1' : '0');
+  const origin = await ship.evaluate(el => el.style.transform);
+  for (const event of ['barbarian', 'pillage']) {
+    await page.selectOption('#dev-scene', event);
     await page.click('[data-act="scene"]');
-    await page.waitForSelector('#card-scene.show.badge canvas');
-    await page.click('#card-scene', { position: { x: 60, y: 60 } });
-    await page.waitForSelector('#card-scene.hidden', { state: 'attached' });
+    await page.waitForFunction(start => document.querySelector('.barb-ship').style.transform !== start, origin);
+    if (!fallback) {
+      await page.waitForSelector('.barb-ship[data-ashore]');
+      assert(await page.locator('#board3d.on').isVisible());
+    }
+    if (event === 'pillage') {
+      await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
+      assert.deepEqual(await page.locator('#spotlight .pa-frame').boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
+      if (!fallback) await page.click('#spotlight');
+      await page.waitForSelector('#spotlight', { state: 'hidden' });
+    } else {
+      assert.equal(await page.locator('#card-scene.show, #spotlight.show').count(), 0);
+    }
+    await page.waitForFunction(start => document.querySelector('.barb-ship').style.transform === start, origin);
+    await ship.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  }
+  if (!fallback) {
+    await ship.hover();
+    await page.waitForSelector('#piece-loupe.show .loupe-img');
+    await page.mouse.move(10, 10);
+    await checkRaid(page);
   }
   await page.close();
+}
+
+// 用真实结算生成连续失城和手选城市两批推送，核对换棋子的时机。
+async function checkRaid(page) {
+  const game = new Game([{ name: '甲' }, { name: '乙' }], Math.random, 0, 'ck', { dev: true });
+  game.devQuickStart();
+  const city = Object.values(game.buildings).find(b => b.player === 0 && b.type === 'settlement');
+  city.type = 'city';
+  game.players[1].pieces.settlement = 0;
+  const before = structuredClone(game.publicState());
+  game.resolveBarbarianAttack(8);
+  const waiting = structuredClone(game.publicState());
+  game.chooseCityLoss(0, game.turn.pendingCityLoss[0][0]);
+  const after = game.publicState();
+  const result = await page.evaluate(async ([initial, ...states]) => {
+    const view = await import('/js/render.js');
+    const colors = ['#e34432', '#3956c4'];
+    const count = () => document.querySelectorAll('#layer-buildings > g').length;
+    const counts = [];
+    view.updatePieces(initial, colors);
+    let seq = initial.events.at(-1)?.seq || 0;
+    for (const state of states) {
+      const events = state.events.filter(e => e.seq > seq && ['barbarian', 'pillage'].includes(e.type));
+      view.expectRaids(events);
+      view.updatePieces(state, colors);
+      view.updateBarbarianTrack(state.ck, 3, 0);
+      counts.push(count());
+      for (const ev of events) {
+        await view.showRaid(ev, () => counts.push(count()));
+        seq = ev.seq;
+      }
+      counts.push(document.querySelector('.barb-ship').hasAttribute('data-ashore'));
+    }
+    // 防守成功时，服务器同步休整骑士，棋盘仍须用战前的激活状态迎击。
+    const board3d = await import('/js/board3d.js');
+    const last = states.at(-1);
+    const knight = { player: 0, level: 1, active: true };
+    last.ck.knights = { 1: knight };
+    view.updateCKPieces(last, colors);
+    const win = { type: 'barbarian', seq: seq + 1, win: true };
+    board3d.expectBoardEvents([win]);
+    view.expectRaids([win]);
+    knight.active = false;
+    view.updateCKPieces(last, colors);
+    view.updateBarbarianTrack(last.ck, 1, 1);
+    await view.showRaid(win, () => counts.push('repelled'));
+    return counts;
+  }, [before, waiting, after]);
+  assert.deepEqual(result, [4, 4, 3, true, 3, 3, false, 'repelled']);
 }
 
 // 预览与实战共用渲染器。逐张解码并跨过动作峰值，能发现缺图和绘制错误。
 async function checkCutins() {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => { console.error(e); errors.push(e.message); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
   await page.goto(url + '/cutins.html');
   const tabs = page.locator('nav button');

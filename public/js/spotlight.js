@@ -53,13 +53,15 @@ function show(item) {
   st.style.setProperty('--sp-accent', item.accent || '#e6b345');
 
   let stopArt;
+  const progress = item.ev?.type === 'playProgress';
+  if (progress) st.classList.add('sp-progress');
   if (item.kind === 'card') {
     st.innerHTML = `
       <div class="sp-scrim"></div>
       <div class="sp-stage">
         <div class="sp-title">${esc(item.title)}</div>
         <div class="sp-cardbox">
-          <img class="sp-cardimg" src="${item.img}" alt="">
+          ${progress ? '' : `<img class="sp-cardimg" src="${item.img}" alt="">`}
         </div>
         <div class="sp-info">
           <div class="sp-name">${esc(item.name)}</div>
@@ -106,10 +108,12 @@ function show(item) {
     skipFn = null;
     st.classList.remove('show');
     st.classList.add('hide');
-    item.onDone?.(); // 淡出即算结束：后续步骤与 280ms 淡出重叠衔接
+    // 进步卡淡出后才能交还棋盘，避免遮住动作开头。
+    if (!progress) item.onDone?.();
     setTimeout(() => {
       st.className = '';
       st.innerHTML = '';
+      if (progress) item.onDone?.();
       next();
     }, 280);
   };

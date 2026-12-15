@@ -12,7 +12,6 @@ import './scenes-trade.js';
 import './scenes-politics.js';
 import './scenes-science.js';
 import './scenes-dev.js';
-import './scenes-raid.js';
 
 const INTRO = 1.25; // 开场（卡牌翻入、停留）时长，场景从这之后开始计时
 const OUTRO = 0.3;
