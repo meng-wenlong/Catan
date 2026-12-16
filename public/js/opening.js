@@ -2,15 +2,16 @@
 import { getSfxVolume, sfx } from './sfx.js';
 import { duckBgm } from './sound.js';
 
+// 字幕时间与配音对齐（配音由 tools/opening-voice 生成并混进 tide.mp4，重做配音后照 mix.py 的输出更新）
 const captions = [
-  [1.35, 3.85, '「看见了！那就是卡坦岛！」'],
-  [4, 6, '我们开山铺路，沿河而居。'],
-  [6, 8.9, '第一座城，靠一枚金币和一个约定起家。'],
-  [9, 11.45, '可有人，早已把城门卖了。'],
-  [11.6, 14.35, '「等到涨潮，放黑帆进港。」'],
-  [15, 17.65, '「将军，醒醒……城里还有人！」'],
-  [18, 20.75, '「点亮信标！让所有船都看见！」'],
-  [21, 23.25, '这一回，谁来守住卡坦岛？'],
+  [1.25, 3.55, '「看见了！那就是卡坦岛！」'],
+  [3.9, 5.97, '我们开山铺路，沿河而居。'],
+  [5.97, 9.04, '第一座城，靠一枚金币和一个约定起家。'],
+  [9.04, 11.35, '可有人，早已把城门卖了。'],
+  [11.5, 14.9, '「等到涨潮，放黑帆进港。」'],
+  [14.9, 17.9, '「将军，醒醒……城里还有人！」'],
+  [17.9, 20.9, '「点亮信标！让所有船都看见！」'],
+  [20.9, 23.4, '这一回，谁来守住卡坦岛？'],
 ];
 
 let abortCurrent = null;
@@ -47,7 +48,7 @@ export function playOpening({ players, mode, goal, onDone }) {
       </div>
     </div>`).join('');
   root.innerHTML = `
-    <video playsinline preload="auto" src="/assets/opening/tide.mp4?v=9ad6908d"></video>
+    <video playsinline preload="auto" src="/assets/opening/tide.mp4?v=33a8be40"></video>
     <div class="op-caption"></div>
     <div class="op-dim"></div>
     <div class="op-center">
@@ -110,7 +111,7 @@ export function playOpening({ players, mode, goal, onDone }) {
     stallTimer = setTimeout(lineup, 4500);
     const t = video.currentTime;
     caption.textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
-    if (t >= 23.3) root.classList.add('s-title');
+    if (t >= 23.4) root.classList.add('s-title');
     if (t >= 24) root.classList.add('s-shine');
   }
   root.addEventListener('click', finish, { signal });

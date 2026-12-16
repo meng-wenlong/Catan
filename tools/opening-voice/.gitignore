@@ -1,0 +1,5 @@
+refs/*_[0-9].wav
+lines/*_take*.wav
+__pycache__/
+refs/slow/
+refs/old/
