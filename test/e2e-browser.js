@@ -1,6 +1,7 @@
 // 另开终端运行 npm start 后执行 node test/e2e-browser.js。使用本机 Chrome 及单人调试房。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { durationSeconds } from '../public/js/cutin-timing.js';
 import { Game } from '../server/game.js';
 
 const url = process.env.URL || 'http://127.0.0.1:3000';
@@ -143,14 +144,13 @@ async function checkRoom(fallback) {
   await page.getByText('确定打出', { exact: true }).click();
   await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
   assert.deepEqual(await page.evaluate(() => {
-    window.cardObserver.disconnect();
     return window.cardFlashes;
   }), []);
   assert.equal(await page.locator('.knight-piece.idle').count(), 1);
   if (fallback) await page.click('#spotlight');
   await page.waitForSelector('.knight-piece.active', { state: 'attached' });
   assert.equal(await page.locator('#spotlight.show, #spotlight.hide').count(), 0);
-  for (const card of ['merchant', 'inventor', 'constitution', 'alchemist']) {
+  for (const card of ['merchant', 'inventor', 'constitution', 'printer', 'alchemist']) {
     await page.selectOption('#dev-scene', card);
     await page.click('[data-act="scene"]');
     await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
@@ -159,6 +159,10 @@ async function checkRoom(fallback) {
     await page.click('#spotlight');
     await page.waitForSelector('#spotlight', { state: 'hidden' });
   }
+  assert.deepEqual(await page.evaluate(() => {
+    window.cardObserver.disconnect();
+    return window.cardFlashes;
+  }), []);
   // 登陆在棋盘上完成，只有城市陷落才播放全屏过场。
   const ship = page.locator('.barb-ship');
   assert.equal(await ship.evaluate(el => el.classList.contains('ship-3d')), !fallback);
@@ -257,13 +261,15 @@ async function checkCutins() {
     await page.click('#choose');
     await tab.click();
     await page.waitForSelector('.pa-frame');
-    await page.locator('input[type=range]').evaluate(slider => {
-      for (const t of [600, 1280, 2100, 3600]) {
+    const duration = durationSeconds(new URL(page.url()).hash.slice(1));
+    await page.locator('input[type=range]').evaluate((slider, end) => {
+      for (const t of [600, 1280, 2100, 3600, end - 600]) {
         slider.value = t;
         slider.dispatchEvent(new Event('input'));
       }
-    });
-    assert.equal(await page.locator('output').textContent(), '3.6 / 4.2');
+    }, duration * 1000);
+    assert.equal(await page.locator('output').textContent(), (duration - .6).toFixed(1) + ' / ' + duration.toFixed(1));
+    assert.equal(await page.locator('.pa-caption').evaluate(el => getComputedStyle(el).opacity), '1');
   }
   await page.close();
 }

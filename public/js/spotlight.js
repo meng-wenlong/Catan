@@ -53,7 +53,7 @@ function show(item) {
   st.style.setProperty('--sp-accent', item.accent || '#e6b345');
 
   let stopArt;
-  const progress = item.ev?.type === 'playProgress';
+  const progress = Boolean(item.progressCard);
   if (progress) st.classList.add('sp-progress');
   if (item.kind === 'card') {
     st.innerHTML = `
@@ -68,7 +68,7 @@ function show(item) {
           <div class="sp-desc">${esc(item.desc)}</div>
         </div>
       </div>`;
-    if (item.progressCard) stopArt = playProgressArt(st, item);
+    if (progress) stopArt = playProgressArt(st, item);
   } else if (item.kind === 'barbarian') {
     st.innerHTML = `
       <div class="sp-scrim heavy"></div>
@@ -104,6 +104,7 @@ function show(item) {
   const finish = () => {
     if (done) return;
     done = true;
+    clearTimeout(timer);
     stopArt?.();
     skipFn = null;
     st.classList.remove('show');
@@ -118,5 +119,5 @@ function show(item) {
     }, 280);
   };
   skipFn = finish;
-  setTimeout(finish, item.dur || 3200);
+  const timer = setTimeout(finish, item.dur || 3200);
 }

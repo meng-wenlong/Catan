@@ -134,8 +134,8 @@ function partnership(c,images,t,ev,sprite,glow){
     const w=1510-140*enter;
     sprite(c,images.tradeMonopoly,926-120*enter,w/3+6,w);
   }else if(t<3.43){
-    shot(c,images.tradeMeet,1+.19*ease((t-1.16)/2.6),790,319);
-    glow(c,790,319,126,'#ffd065',pulse((t-1.82)/.19));
+    shot(c,images.tradeMeet,1+.19*ease((t-1.16)/2.6),766,424);
+    glow(c,766,424,68,'#ffd065',.52*pulse((t-1.82)/.19));
   }else if(t<5.17){
     const dt=t-3.43;
     shot(c,images.tradePact,1+.52*(1-ease(dt/1.35)),944,530);

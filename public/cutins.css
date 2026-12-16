@@ -54,17 +54,28 @@
   text-align:center; font-size:clamp(17px,4.3vmin,48px); font-weight:700; letter-spacing:.08em;
   color:#fff2ce; text-shadow:0 2px 5px #000,0 0 18px #100407;
 }
-.pa-story canvas:first-child { object-fit:contain; }
-@media(max-aspect-ratio:3/2) {
-  .pa-story { background:linear-gradient(#070918de,#12060bd9),url('/assets/cutins/siegeCity.webp') center / cover; }
-  .pa-story.pa-road { background:linear-gradient(#0e241dce,#06180eef),url('/assets/cutins/valley.webp') center / cover; }
-  .pa-story.pa-partners { background:linear-gradient(#250f2ada,#210e21e8),url('/assets/cutins/bazaar.webp') center / cover; }
-  .pa-story.pa-smith { background:linear-gradient(#1d0f16ce,#190909eb),url('/assets/cutins/forge.webp') center / cover; }
-  .pa-story.pa-mining { background:linear-gradient(#04132dd6,#050c23ed),url('/assets/cutins/cavern.webp') center / cover; }
-  .pa-story.pa-medicine { background:linear-gradient(#131027df,#081721ed),url('/assets/cutins/medicineFallen.webp') center / cover; }
-  .pa-story.pa-spy { background:linear-gradient(#0b082bcc,#14072be8),url('/assets/cutins/spyLetter.webp') center / cover; }
-  .pa-story.pa-voyage { background:linear-gradient(#08263bbd,#051525e6),url('/assets/cutins/sea.webp') center / cover; }
-  .pa-story canvas:first-child { width:116%; top:45%; }
-  .pa-story:is(.pa-voyage,.pa-smith,.pa-partners,.pa-road) canvas:first-child { width:100%; }
+/* 主镜头完整保留，两侧或上下的空白由虚化的场景延展。 */
+.pa-story canvas:first-child {
+  width:min(100vw,177.778dvh); height:auto;
+}
+@media (aspect-ratio > 16/9), (aspect-ratio < 16/9) {
+  .pa-story::before {
+    content:""; position:absolute; inset:-8%;
+    background:var(--backdrop) center / cover;
+    filter:blur(24px) brightness(.44);
+  }
+}
+@media (aspect-ratio > 16/9) {
+  .pa-story canvas:first-child {
+    mask-image:linear-gradient(90deg,transparent,#000 4% 96%,transparent);
+  }
+}
+@media (aspect-ratio < 16/9) {
+  .pa-story canvas:first-child {
+    mask-image:linear-gradient(transparent,#000 5% 94%,transparent);
+  }
+}
+@media (orientation:portrait) {
+  .pa-story canvas:first-child { top:45%; }
   .pa-story .pa-dialogue { bottom:20%; }
 }

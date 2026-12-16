@@ -70,7 +70,7 @@ const props={
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
   const version={
-    tradeMeet:"?v=2",
+    tradeMeet:'?v=3',
     resourceMonopoly:'?v=voyage1',spy:'?v=gambit1',saboteur:'?v=betrayal1',diplomat:'?v=envoy1',intrigue:'?v=3',wedding:'?v=5',alchemist:'?v=atelier2',
     mining:'?v=expedition1',warlord:'?v=2',medicine:'?v=healing1',inventor:'?v=2',masterMerchant:'?v=4',
   };
@@ -333,7 +333,7 @@ function draw(id,t){
     (fallback?.canvas || actor).hidden=true;
     fx.clearRect(0,0,W,H);
     stage.style.setProperty('--depth','1');
-    if(reduced.matches)t=6;
+    if(reduced.matches)t=6.35;
     const story=stories[name];
     if(name==='roadBuilding')stage.style.setProperty('--road-shade',.24+.76*(smooth((t-2.94)/.32)*(1-smooth((t-4.92)/.22))+smooth((t-5.82)/.39)));
     if(name==='spy')drawSpy(bg,images,t,glow);
@@ -452,12 +452,9 @@ export async function prepareCutin(host,key,ev={}){
       printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
   stage.classList.toggle('pa-story',isStory(key));
   stage.classList.toggle('pa-road',key==='roadBuilding');
-  stage.classList.toggle('pa-smith',key==='smith');
-  stage.classList.toggle('pa-mining',key==='mining');
-  stage.classList.toggle('pa-medicine',key==='medicine');
-  stage.classList.toggle('pa-spy',key==='spy');
-  stage.classList.toggle('pa-partners',key==='tradeMonopoly');
-  stage.classList.toggle('pa-voyage',key==='merchantFleet'||key==='resourceMonopoly');
+  // 延展已加载的场景底色，避免宽屏黑边和竖屏裁掉对话双方。
+  if(isStory(key))stage.style.setProperty('--backdrop','url("'+images[scenes[id][1]].src+'")');
+  else stage.style.removeProperty('--backdrop');
   dialogue.textContent=stories[key]?.line??'';
   host.replaceChildren(stage);
   return t=>{if(current===generation)draw(id,t)};

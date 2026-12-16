@@ -11,11 +11,10 @@ export function playProgressArt(stage,item) {
     cancel=()=>stopCutin(false);
     const draw=await prepareCutin(stage.querySelector('.sp-cardbox'),item.progressCard,item.ev);
     if(!draw || stopped)return;
-    stage.classList.add('sp-progress');
     const remaining=Math.max(1,item.dur-(performance.now()-start));
     const from=performance.now();
     const end=durationSeconds(item.progressCard)-.38;
-    const still=isStory(item.progressCard)?6:item.progressCard==='pillage'?3.3:2.35;
+    const still=isStory(item.progressCard)?6.35:item.progressCard==='pillage'?3.3:2.35;
     let previous=0;
     function frame(now){
       if(stopped)return;
@@ -30,7 +29,7 @@ export function playProgressArt(stage,item) {
   }).catch(err=>{
     if(stopped)return;
     console.warn('进步卡插画载入失败',err);
-    if(item.ev?.type==='playProgress')stage.querySelector('.sp-title').textContent = item.title+' · '+item.name;
+    stage.querySelector('.sp-title').textContent = item.title+' · '+item.name;
   });
   return ()=>{
     stopped=true;
