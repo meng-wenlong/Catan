@@ -54,7 +54,10 @@ const props={
 };
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
-  const version={alchemist:'?v=atelier1',wedding:'?v=5',masterMerchant:'?v=2'};
+  const version={
+    diplomat:'?v=envoy1',intrigue:'?v=3',wedding:'?v=5',alchemist:'?v=atelier2',
+    warlord:'?v=2',medicine:'?v=2',inventor:'?v=2',masterMerchant:'?v=4',
+  };
   return '/assets/'+dir+'/'+name+'.webp'+(version[name]||'');
 }
 
@@ -85,7 +88,7 @@ async function makeRig() {
   }
   const mesh=new T.Mesh(geo);
   mesh.frustumCulled=false; scene.add(mesh);
-  return (id,t,x,y,w,angle,hit)=>{
+  return (id,t,x,y,w,angle)=>{
     mesh.material=material(id);
     mesh.position.set(x,H-y,0); mesh.scale.set(w,w*2/3,1); mesh.rotation.z=-angle;
     for(let i=0;i<pos.count;i++) {
@@ -96,10 +99,10 @@ async function makeRig() {
         const tip=smooth((v-.79)/.21)*(1-smooth((u-.075)/.067));
         dx=.012*tip*sin(4*t-5*v);
       }else if(id===1){
-        const cape=smooth((u-.74)*4.1)+smooth((.4-u)*4)*smooth((.34-v)*6);
-        const hand=smooth((.48-u)*3.6)*smooth((v-.22)*4);
-        dy=.048*cape*sin(6*t-8*u-4*v)-hand*.044*hit;
-        dx=hand*(-.071*hit+.018*sin(t*3.4))+cape*.012*cos(6*t-4*v);
+        // 抓牌时整个人物前移，仅让兜帽外侧和披风末端随风摆动。
+        const cape=smooth((u-.76)*4.2)+smooth((.4-u)*4)*smooth((.26-v)*7);
+        dy=.048*cape*sin(6*t-8*u-4*v);
+        dx=cape*.012*cos(6*t-4*v);
       }else{
         const wind=smooth((.68-v)*2.4);
         dx=.022*wind*sin(5*t+7*v);
@@ -194,7 +197,7 @@ stage.append(title);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const portraitScreen=matchMedia('(orientation: portrait)');
 export const IMPACT_TIME=1.01;
-function cameraBeat(t,color){
+function cameraBeat(t,color,[focusX,focusY]=[W/2,H*.45]){
   const dt=t-IMPACT_TIME;
   const motion=!reduced.matches;
   const slam=motion && dt>=0 ? Math.exp(-dt*11) : 0;
@@ -214,7 +217,7 @@ function cameraBeat(t,color){
   const strength=smooth((dt+.48)/.39)*(1-smooth(dt/.53));
   fx.save();
   fx.globalCompositeOperation='lighter';
-  fx.translate(W/2,H*.45);
+  fx.translate(focusX,focusY);
   fx.scale(1.55,1);
   for(let i=0;i<94;i++){
     const seed=i*.618034%1;
@@ -232,7 +235,7 @@ function cameraBeat(t,color){
     fx.beginPath();fx.arc(0,0,120+expand*631,0,TAU);fx.stroke();
   }
   fx.restore();
-  glow(fx,800,410,940,color,.41*slam);
+  glow(fx,focusX,focusY,940,color,.41*slam);
 }
 // 新人物整体运镜，道具特效在独立图层绘制。锚点为原画中的归一化坐标。
 function portrait(name,t,color) {
@@ -246,7 +249,7 @@ function portrait(name,t,color) {
   }else if(name==='intrigue'){
     x=725+34*t; y=454+settle; w=1362+490*(1-rise)+16*t;
   }else{
-    x=879+540*(1-rise)-21*t; w=1316+16*t; y=w/3+14+settle;
+    x=(portraitScreen.matches?896:842)+370*(1-rise)-12*t; w=1370+18*t; y=w/3-5+settle;
   }
   // 原画顶部贴边；让裁切线落在镜头外，左右穿出画面的衣饰渐隐。
   if(name!=='wedding' && name!=='masterMerchant') y=Math.min(y,w/3-3);
@@ -263,7 +266,13 @@ function portrait(name,t,color) {
   if(name==='medicine') bubbles(...anchor(.824,.36),t,color);
   if(name==='wedding') petals(t,anchor(.405,.265),anchor(.56,.33));
   if(name==='intrigue') gambit(...anchor(.75,.25),t,color);
-  if(name==='masterMerchant') coins(...anchor(.19,.22),t);
+  if(name==='masterMerchant'){
+    const [sx,sy]=anchor(.28,.587);
+    glow(fx,sx,sy,152,color,.84*pulse(t,IMPACT_TIME,.19));
+    coins(sx,sy,t);
+    fx.restore();
+    return [sx,sy];
+  }
   fx.restore();
 }
 function bubbles(x,y,t,color) {
@@ -353,10 +362,9 @@ function draw(id,t){
   const usePortrait=id>=3;
   (fallback?.canvas || actor).hidden=usePortrait;
   if(usePortrait){
-    if(id<7) portrait(name,t,color);
-    else illustrate(name,t,color);
+    const focus=id<7 ? portrait(name,t,color) : illustrate(name,t,color);
     particles(id,t,burst,color);
-    cameraBeat(t,color);
+    cameraBeat(t,color,focus);
     fade(out,t);
     return;
   }
@@ -366,7 +374,7 @@ function draw(id,t){
     w=1260+18*t+24*hit;angle=-.12*(1-enter);
     orbit(bg,720,410,580*enter+.1,t*.24,color);
   }else if(id===1){
-    x=974+1140*(1-enter)-26*t-56*hit;y=483-280*(1-enter)+9*drift;
+    x=974+1140*(1-enter)-26*t-106*hit;y=483-280*(1-enter)+9*drift-20*hit;
     w=1450+t*23+75*hit;angle=.19*(1-enter)-.028*drift;
     const cut=clamp((t-.28)/.73);
     fx.save();fx.translate(1650-1800*cut,120+600*cut);fx.rotate(-.32);
@@ -379,7 +387,7 @@ function draw(id,t){
     sprite(bg,images.wave,820+75*drift,491,1900,-.04);
   }
   y+=shake;
-  if(rig)rig(id,t,x,y,w,angle,hit);
+  if(rig)rig(id,t,x,y,w,angle);
   else {fallback.clearRect(0,0,W,H);sprite(fallback,images[name],x,y,w,angle)}
   if(id===0 && t>.42){
     const show=ease((t-.42)/.74), lock=smooth((t-.72)/1.04);
@@ -396,7 +404,7 @@ function draw(id,t){
     }
   }else if(id===1){
     const take=smooth((t-.57)/.62),collect=smooth((t-1.55)/.75);
-    const px=x-.235*w-.067*w*hit,py=y-.045*w-40*hit;
+    const px=x-.235*w,py=y-.045*w;
     for(const side of [-1,1]){
       const fade=1-smooth((t-1.12)/.58);
       if(fade>0)card(292+side*(135+350*(1-fade)),535+155*(1-fade),106*fade,side*.33,t*.23);
@@ -466,7 +474,7 @@ export async function prepareCutin(host,key,ev={}){
   title.replaceChildren(track,scenes[id][4]);
   title.style.setProperty('--track',scenes[id][3]);
   stage.style.setProperty('--portrait-width',
-    (({alchemist:130,commercialHarbor:136,masterMerchant:143,spy:140,crane:125,roadBuilding:130,
+    (({alchemist:130,commercialHarbor:136,masterMerchant:126,spy:140,crane:125,roadBuilding:130,
       merchant:132,merchantFleet:164,irrigation:131,medicine:137,inventor:134,smith:136,
       mining:132,printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
   host.replaceChildren(stage);
@@ -482,7 +490,11 @@ function illustrate(name,t,color){
   const w=1340+23*t;
   fx.save();
   fx.globalAlpha=enter;
-  if(name==='irrigation'){
+  if(name==='diplomat'){
+    const focus=envoy(t,color);
+    fx.restore();
+    return focus;
+  }else if(name==='irrigation'){
     sprite(fx,images[name],480,508+170*(1-enter),802,t*.56);
     sprite(fx,images.wave,800+sin(t)*56,706,1820,.026*sin(t*3));
     for(let i=0;i<65;i++){
@@ -513,7 +525,7 @@ function illustrate(name,t,color){
       const swap=smooth((t-1.03)/1.13);
       for(const s of [-1,1]){
         const a=swap*Math.PI;
-        seal(1150+s*170*cos(a),496+s*92*sin(a),s<0?eventData.n1??5:eventData.n2??9,
+        seal(934+s*122*cos(a),568+s*82*sin(a),s<0?eventData.n1??5:eventData.n2??9,
           s<0?'#1b547a':'#9b3733',ease((t-.44)/.48));
       }
       break;
@@ -545,16 +557,9 @@ function illustrate(name,t,color){
       seal(1270,492,'+1','#9b3733',ease((t-1.05)/.48));
       break;
     case 'roadBuilding':
-    case 'diplomat':{
-      const remove=name==='diplomat';
-      // 两段路相接。外交官从开放端逐块撤回一段。
-      if(remove)road(184,620,484,472,1-smooth((t-.65)/1.26),color);
-      else {
-        road(138,625,356,516,smooth((t-.36)/.8),color);
-        road(356,516,568,624,smooth((t-1.16)/.8),color);
-      }
+      road(138,625,356,516,smooth((t-.36)/.8),color);
+      road(356,516,568,624,smooth((t-1.16)/.8),color);
       break;
-    }
     case 'warlord':
       knights(Array(eventData.n??3).fill(1),t,800,color);
       break;
@@ -605,6 +610,50 @@ function illustrate(name,t,color){
   }
   fx.restore();
 }
+// 从面部特写拉到递出的信函。火漆印跟随原画，撤回的路段化作金光汇入印心。
+function envoy(t,color){
+  const close=1-smooth((t-.22)/.79);
+  const w=1540+510*close+12*t;
+  const x=850-385*close-7*t;
+  const y=w/3-6-65*close;
+  sprite(fx,images.diplomat,x,y,w);
+  const sx=x+w*(.236-.5), sy=y+w*(.574-.5)*2/3;
+  const dt=t-IMPACT_TIME;
+  const sun='#ffcf70';
+  const flash=pulse(dt,0,.16)+.58*pulse(dt,1.12,.19);
+  glow(fx,sx,sy,185,sun,flash);
+  if(dt<-.43 || dt>1.62)return [sx,sy];
+
+  fx.save();
+  fx.globalAlpha*=smooth((dt+.43)/.35);
+  const dx=486, dy=-75;
+  road(sx+dx,sy+dy,sx+dx-292,sy+dy+128,1-clamp(dt/.94),color);
+  fx.globalCompositeOperation='lighter';
+  for(let i=0;i<8;i++){
+    const f=clamp((dt-.94*(8-i)/9)/.55);
+    if(f===0 || f===1)continue;
+    const u=(i+.5)/8;
+    const px=sx+(dx-292*u)*(1-f);
+    const py=sy+(dy+128*u)*(1-f)-112*sin(f*Math.PI);
+    glow(fx,px,py,42,sun,sin(f*Math.PI));
+  }
+  fx.translate(sx,sy);
+  fx.rotate(dt*.48);
+  fx.globalAlpha*=1-smooth((dt-1.1)/.49);
+  fx.strokeStyle=sun;
+  fx.lineWidth=2;
+  const radius=w*.052+ease(dt/.65)*70;
+  fx.beginPath();fx.arc(0,0,radius,0,TAU);fx.stroke();
+  for(let i=0;i<16;i++){
+    fx.rotate(TAU/16);
+    fx.beginPath();
+    fx.moveTo(radius+4,-4);fx.lineTo(radius+(i%2?16:31)+flash*30,0);
+    fx.lineTo(radius+4,4);fx.stroke();
+  }
+  fx.restore();
+  return [sx,sy];
+}
+
 function seal(x,y,label,ink,scale){
   if(!scale)return;
   fx.save();fx.translate(x,y);fx.scale(scale,scale);fx.rotate(-.32*(1-scale));
