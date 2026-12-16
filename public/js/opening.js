@@ -47,7 +47,7 @@ export function playOpening({ players, mode, goal, onDone }) {
       </div>
     </div>`).join('');
   root.innerHTML = `
-    <video playsinline preload="auto" src="/assets/opening/tide.mp4?v=2"></video>
+    <video playsinline preload="auto" src="/assets/opening/tide.mp4?v=f97d6bab"></video>
     <div class="op-caption"></div>
     <div class="op-dim"></div>
     <div class="op-center">
