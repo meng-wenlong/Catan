@@ -1,3 +1,4 @@
+import {drawIrrigation} from './irrigation.js';
 import {drawRoadStory} from './road-story.js';
 import {drawSmith} from './smith.js';
 import {drawMining} from './mining.js';
@@ -37,7 +38,7 @@ export const scenes = [
   ['tradeMonopoly', 'bazaar', '贸易', '#f2acff','商品垄断'],
   ['constitution', 'library', '政治', '#ffda83','宪法'],
   ['crane', 'harbor', '科学', '#ffdf86','起重机'],
-  ['irrigation', 'valley', '科学', '#96eeff','灌溉'],
+  ['irrigation', 'canalCommand', '科学', '#96eeff','灌溉'],
   ['pillage','siegeCity','海盗来袭','#ffaf66','城市陷落'],
 ];
 const stage=document.createElement('div');
@@ -65,7 +66,7 @@ const props={
   bishop:['robber'], engineer:['piece-city-wall'], smith:['smithHandover','smithOath','piece-knight2-white','piece-knight3-white'],
   warlord:['piece-knight1-white'], deserter:['piece-knight1-white'],
   crane:['icon-brick'],
-  mining:['mineCommand','mineStrike','icon-ore'], irrigation:['icon-wheat','wave'], commercialHarbor:['icon-wood','icon-cloth'],
+  mining:['mineCommand','mineStrike','icon-ore'], irrigation:['canalBeam','canalGate','canalFields','icon-wheat'], commercialHarbor:['icon-wood','icon-cloth'],
 };
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
@@ -341,6 +342,7 @@ function draw(id,t){
     else if(name==='medicine')drawMedicine(bg,images,t,glow);
     else if(name==='roadBuilding')drawRoadStory(bg,images,t,sprite,glow);
     else if(name==='smith')drawSmith(bg,images,t,eventData.levels??[2,3],sprite,glow);
+    else if(name==='irrigation')drawIrrigation(bg,images,t,eventData.n??2,sprite,glow);
     else if(name==='mining')drawMining(bg,images,t,eventData.n??2,sprite,glow);
     else drawVoyage(bg,images,t,name,eventData,sprite,glow);
     dialogue.style.opacity=smooth((t-story.start)/.18)*(1-smooth((t-story.end)/.19));
@@ -416,7 +418,7 @@ export async function prepareCutin(host,key,ev={}){
   const current=++generation;
   const files=key==='pillage'
     ? ['siegeCity','siegeGate','siegeCaptain','siegeFlag']
-    : [key,scenes[id][1],...(props[key]||[])];
+    : [...(key==='irrigation'?[]:[key]),scenes[id][1],...(props[key]||[])];
   if(key==='resourceMonopoly'||key==='tradeMonopoly'){
     const allowed=key==='tradeMonopoly'?commodities:resources;
     const res=allowed.includes(ev.res)?ev.res:key==='tradeMonopoly'?'coin':'wood';
@@ -448,7 +450,7 @@ export async function prepareCutin(host,key,ev={}){
   title.style.setProperty('--track',scenes[id][3]);
   stage.style.setProperty('--portrait-width',
     (({alchemist:130,commercialHarbor:136,masterMerchant:126,crane:125,
-      merchant:132,irrigation:131,inventor:134,
+      merchant:132,inventor:134,
       printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
   stage.classList.toggle('pa-story',isStory(key));
   stage.classList.toggle('pa-road',key==='roadBuilding');
@@ -473,14 +475,6 @@ function illustrate(name,t,color){
     const focus=envoy(t,color);
     fx.restore();
     return focus;
-  }else if(name==='irrigation'){
-    sprite(fx,images[name],480,508+170*(1-enter),802,t*.56);
-    sprite(fx,images.wave,800+sin(t)*56,706,1820,.026*sin(t*3));
-    for(let i=0;i<65;i++){
-      const f=(t*1.25+i*.387)%1;
-      fx.fillStyle='rgba(213,253,255,'+(1-f)+')';
-      fx.beginPath();fx.arc(180-f*(94+i*2),710-(70+i*2)*sin(f*Math.PI),1+i%5,0,TAU);fx.fill();
-    }
   }else if(name==='crane'){
     const lift=smooth((t-.64)/1.64);
     const hook=627+185*(1-enter);
@@ -515,16 +509,6 @@ function illustrate(name,t,color){
         if(f) sprite(fx,images['piece-city-wall'],894+174*i,580+150*(1-f),196*f);
       }
       break;
-    case 'irrigation':{
-      const n=eventData.n??2;
-      const img=images['icon-wheat'];
-      for(let i=0;i<n;i++){
-        const f=ease((t-.56-i*.14)/.91);
-        const start=680;
-        if(f) sprite(fx,img,start+(1180-start)*f+(i-(n-1)/2)*98,350+190*f-162*sin(f*Math.PI),136*f,.3*sin(i+t));
-      }
-      break;
-    }
     case 'printer':
     case 'constitution':
       pages(t,name==='printer');

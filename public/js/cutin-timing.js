@@ -3,6 +3,7 @@ export const stories={
   roadBuilding:{line:'「咦？这条路是你修的？」',start:3.37,end:4.98,title:5.88,impact:3.12},
   tradeMonopoly:{line:'「我包下货源，你拿下航路。」',start:1.23,end:3.22,title:5.68,impact:3.64},
   smith:{line:'「将军，戴上它，平安回来。」',start:2.46,end:4.61,title:5.59,impact:2.15},
+  irrigation:{line:'「跟我来，帮乡亲们把水引进田里！」',start:.18,end:2.42,title:5.62,impact:3.48},
   mining:{line:'「跟我来！矿脉就在前面！」',start:1.16,end:2.97,title:5.67,impact:3.23},
   medicine:{line:'「将军，别睡！看着我！」',start:1.68,end:3.02,title:5.7,impact:3.18},
   saboteur:{line:'「女王陛下，城门已开。」',start:1.64,end:3.28,title:4.97,impact:3.8},
@@ -37,6 +38,13 @@ export function soundCues(sfx,key,previous,time){
     if(crossed(impactTime(key)))sfx.knightClick();
     if(crossed(4.94))sfx.cutinImpact(key);
     if(crossed(5.56))sfx.gainTick(1);
+    return;
+  }
+  if(key==='irrigation'){
+    if(crossed(2.61))sfx.build('road');
+    if(crossed(impactTime(key)))sfx.seaRush();
+    if(crossed(4.94))sfx.aqueduct();
+    if(crossed(5.42))sfx.gainTick(1);
     return;
   }
   if(key==='mining'){
