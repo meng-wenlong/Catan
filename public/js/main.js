@@ -3161,7 +3161,7 @@ function stepCardScene(ev) {
   });
 }
 
-// 开场演出（opening.js）：镜头俯冲落岛 → 烫金标题 → 玩家按摆放顺序登场 → 界面滑入，随后横幅点名先手。
+// 开场演出（opening.js）：潮起之时 → 烫金标题 → 玩家按摆放顺序登场 → 界面滑入，随后横幅点名先手。
 // 演出期间棋盘锁定（不可点、不显示落子热区），点击任意处跳过
 function playOpening() {
   const boardEl = $('board');

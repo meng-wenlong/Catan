@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潮起之时 · 卡坦岛</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #screen-game { position: fixed; inset: 0; display: grid; place-items: center; background: #071424 url(assets/cutins/fleetIsland.webp) center / cover; }
+</style>
+</head>
+<body>
+<main id="screen-game"><button class="btn primary big" id="play">▶　播放《潮起之时》</button></main>
+<script type="module">
+  import { playOpening } from './js/opening.js';
+  const play = document.querySelector('#play');
+  play.onclick = () => playOpening({
+    players: ['航海家', '商人', '炼金术士', '女将军'].map((name, i) => ({
+      name, color: ['#366eac', '#d58a20', '#28846c', '#b53934'][i], me: !i,
+    })),
+    mode: '城市与骑士', goal: 13,
+    onDone() { play.textContent = '▶　重播《潮起之时》'; play.focus(); },
+  });
+</script>
+</body>
+</html>

@@ -1,9 +1,17 @@
-// 开场演出（新开局、初始摆放前）：电影黑边睁眼 → 镜头穿云俯冲落到岛上、地块逐圈落成 →
-// 烫金标题砸下扫光 → 玩家铭牌按摆放顺序冲入 → 黑边收起、界面从四边滑入。点击任意处跳过。
-import { playBoardIntro } from './render.js';
-import { boardCanvas } from './board3d.js';
-import { sfx } from './sfx.js';
+// 《潮起之时》使用视频时钟同步字幕，末尾叠加本局的玩家和规则。
+import { getSfxVolume, sfx } from './sfx.js';
 import { duckBgm } from './sound.js';
+
+const captions = [
+  [1.35, 3.85, '「看见了！那就是卡坦岛！」'],
+  [4, 6, '我们开山铺路，沿河而居。'],
+  [6, 8.9, '第一座城，靠一枚金币和一个约定起家。'],
+  [9, 11.45, '可有人，早已把城门卖了。'],
+  [11.6, 14.35, '「等到涨潮，放黑帆进港。」'],
+  [15, 17.65, '「将军，醒醒……城里还有人！」'],
+  [18, 20.75, '「点亮信标！让所有船都看见！」'],
+  [21, 23.25, '这一回，谁来守住卡坦岛？'],
+];
 
 let abortCurrent = null;
 
@@ -18,25 +26,15 @@ const esc = (s) => {
   return d.innerHTML;
 };
 
-// 镜头：从高空远处斜着俯冲下来（倾斜 + 偏转 + 远小），边推近边回正到俯视，末端轻微过冲再落定。
-// 全程缩放不超过 1：Chrome 对 3D 变换图层按 1 倍栅格化，放大会糊，缩小则清晰（纵深感靠透视给）
-const CAMERA = [
-  { transform: 'perspective(1200px) translateY(-4%) rotateX(54deg) rotateZ(-20deg) scale(.6)', offset: 0 },
-  { transform: 'perspective(1200px) translateY(-1%) rotateX(26deg) rotateZ(-7deg) scale(.84)', offset: 0.5 },
-  { transform: 'perspective(1200px) translateY(0) rotateX(-1.5deg) rotateZ(.5deg) scale(1.01)', offset: 0.9 },
-  { transform: 'perspective(1200px) translateY(0) rotateX(0) rotateZ(0) scale(1)', offset: 1 },
-];
-const CAMERA_MS = 5400;
-
 // opts：{ players: [{name, color, me}]（按摆放顺序，首位先手）, mode, goal, onDone }
 export function playOpening({ players, mode, goal, onDone }) {
   const screen = document.getElementById('screen-game');
-  const board = document.getElementById('board');
+  stopOpening();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) { onDone?.(); return; }
 
   screen.classList.add('opening-hud'); // 界面元素先收到屏幕外
-  duckBgm(9000);
+  duckBgm(35000);
 
   const root = document.createElement('div');
   root.id = 'opening';
@@ -49,65 +47,88 @@ export function playOpening({ players, mode, goal, onDone }) {
       </div>
     </div>`).join('');
   root.innerHTML = `
-    <div class="op-fog">${'<i></i>'.repeat(5)}</div>
+    <video playsinline preload="auto" src="/assets/opening/tide.mp4?v=2"></video>
+    <div class="op-caption"></div>
     <div class="op-dim"></div>
-    <div class="op-flash"></div>
     <div class="op-center">
-      <div class="op-eyebrow">新 的 航 程</div>
+      <div class="op-eyebrow">潮 起 之 时</div>
       <div class="op-rule"><i></i><b>◆</b><i></i></div>
       <div class="op-title"><span class="t-shadow">卡坦岛</span><span class="t-gold">卡坦岛</span><span class="t-shine">卡坦岛</span></div>
       <div class="op-sub">${esc(mode)}<span>·</span>先到 <b>${goal}</b> 分获胜</div>
       <div class="op-lineup">${plates}</div>
     </div>
-    <div class="op-bar top"></div>
-    <div class="op-bar bottom"><span class="op-skip">点击任意处跳过 ▸▸</span></div>`;
+    <button type="button" class="op-skip">跳过 ▸▸</button>`;
   document.body.appendChild(root);
-
-  const timers = [];
-  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
-  // 3D 棋子画布与 svg 同盒叠放，套同一组镜头关键帧才能跟棋盘一起倾斜俯冲
-  const cams = [board, boardCanvas()].filter(Boolean)
-    .map((el) => el.animate(CAMERA, { duration: CAMERA_MS, easing: 'cubic-bezier(.42,0,.18,1)', fill: 'backwards' }));
-  const camera = { cancel: () => cams.forEach((a) => a.cancel()) };
-  let tiles = null;
-  sfx.openingWind();
-  void root.offsetWidth;
-  root.classList.add('s-open'); // 黑边睁眼 + 云雾散开
-  at(700, () => { tiles = playBoardIntro({ onRing: (i) => sfx.gainTick(i), pace: 1.6 }); });
-  at(CAMERA_MS - 150, () => { sfx.openingImpact(); root.classList.add('s-land'); });
-  at(CAMERA_MS + 400, () => root.classList.add('s-title'));
-  at(CAMERA_MS + 600, () => sfx.openingImpact());
-  at(CAMERA_MS + 1600, () => { root.classList.add('s-shine'); sfx.openingShine(); });
-  const lineupAt = CAMERA_MS + 2400;
-  at(lineupAt, () => root.classList.add('s-lineup'));
-  players.forEach((_, k) => at(lineupAt + k * 450, () => sfx.openingPlate(k)));
-  const outroAt = lineupAt + players.length * 450 + 2200;
-  at(outroAt, () => outro());
-
+  const video = root.querySelector('video');
+  const caption = root.querySelector('.op-caption');
+  const events = new AbortController();
+  const { signal } = events;
   let ending = false;
-  function outro() {
-    if (ending) return;
-    ending = true;
-    timers.forEach(clearTimeout);
-    camera.cancel(); // 动画结束即撤图层：保留终帧会让棋盘停在低分辨率栅格上发糊
-    tiles?.finish();
-    root.classList.add('s-out'); // 标题组上浮淡出、黑边收起
-    screen.classList.remove('opening-hud'); // 界面元素按各自延迟滑入
-    setTimeout(() => {
-      if (!abortCurrent) return; // 已被 stopOpening 中止
-      abortCurrent = null;
-      root.remove();
-      onDone?.();
-    }, 1100);
-  }
-  root.addEventListener('click', outro);
+  let stallTimer, exitTimer;
 
-  abortCurrent = () => {
-    abortCurrent = null;
-    timers.forEach(clearTimeout);
-    camera.cancel();
-    tiles?.finish();
+  function cleanup() {
+    clearTimeout(stallTimer);
+    clearTimeout(exitTimer);
+    events.abort();
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
     root.remove();
     screen.classList.remove('opening-hud');
-  };
+    duckBgm(0);
+    abortCurrent = null;
+  }
+  abortCurrent = cleanup;
+
+  function finish() {
+    if (ending || signal.aborted) return;
+    ending = true;
+    clearTimeout(exitTimer);
+    video.pause();
+    root.classList.add('s-out');
+    screen.classList.remove('opening-hud');
+    exitTimer = setTimeout(() => {
+      cleanup();
+      onDone?.();
+    }, 450);
+  }
+
+  function lineup() {
+    if (ending || signal.aborted || root.classList.contains('s-lineup')) return;
+    clearTimeout(stallTimer);
+    video.pause();
+    caption.textContent = '';
+    root.classList.add('s-title', 's-shine', 's-lineup');
+    sfx.openingPlate(0);
+    exitTimer = setTimeout(finish, 1800 + players.length * 300);
+  }
+
+  // 资源缺失、加载卡住或浏览器禁止播放时仍能看到先手和目标分数。
+  function sync() {
+    if (ending || root.classList.contains('s-lineup')) return;
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(lineup, 4500);
+    const t = video.currentTime;
+    caption.textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
+    if (t >= 23.3) root.classList.add('s-title');
+    if (t >= 24) root.classList.add('s-shine');
+  }
+  root.addEventListener('click', finish, { signal });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === ' ') {
+      e.preventDefault();
+      finish();
+    }
+  }, { signal });
+  video.addEventListener('timeupdate', sync, { signal });
+  video.addEventListener('ended', lineup, { signal });
+  video.addEventListener('error', lineup, { signal });
+  video.volume = getSfxVolume() * .78;
+  video.muted = video.volume === 0;
+  sync();
+  video.play().catch(() => {
+    if (ending || signal.aborted || root.classList.contains('s-lineup')) return;
+    video.muted = true;
+    video.play().catch(lineup);
+  });
 }
