@@ -1,3 +1,4 @@
+import {impactTime} from './cutin-timing.js';
 // 城破短片使用与进步卡相同的时钟，所有碎片轨迹可暂停、回放。
 const W=1600,H=900;
 const clamp=x=>Math.min(1,Math.max(0,x));
@@ -141,5 +142,50 @@ export function drawSiege(c,images,t,aspect){
   ash(c,t);
   c.restore();
   c.fillStyle='rgba(4,6,12,'+Math.max(1-ease(t/.38),smooth((t-3.86)/.34))+')';
+  c.fillRect(0,0,W,H);
+}
+
+// 破坏者：守军对切、内应开门、城破、女王受礼。与城市陷落共用城门和余烬。
+export function drawBetrayal(c,images,t){
+  const impact=t-impactTime('saboteur');
+  c.save();
+  c.fillStyle='#090911';
+  c.fillRect(0,0,W,H);
+  if(t<1.6){
+    c.drawImage(images.siegeCity,0,0,W,H);
+    c.fillStyle='#071125a1';c.fillRect(0,0,W,H);
+    // 斜切分镜里保留两张卡的原姿势。
+    const cut=1-ease((t-.21)/.64);
+    c.drawImage(images.warlord,-420+65*t,-175,1935,1290);
+    c.save();
+    c.translate(1030*cut,0);
+    c.beginPath();c.moveTo(974,0);c.lineTo(654,H);c.lineTo(W,H);c.lineTo(W,0);
+    c.closePath();c.clip();
+    c.drawImage(images.siegeCity,0,0,W,H);
+    c.fillStyle='#0b142578';c.fillRect(0,0,W,H);
+    c.drawImage(images.deserter,46-55*t,-35,1710,1140);
+    c.beginPath();c.moveTo(974,0);c.lineTo(654,H);
+    c.strokeStyle='#ffdb94';c.lineWidth=9;c.stroke();
+    c.restore();
+    light(c,800,430,620,.55*Math.exp(-(((t-.65)/.17)**2)));
+  }else if(t<3.5){
+    // 先露出胸前徽记，再拉开到城外的海盗船队。
+    const z=1+.68*(1-ease((t-1.6)/2.55));
+    const x=720*(1-z),y=510*(1-z);
+    c.drawImage(images.betrayal,x,y,W*z,H*z);
+    light(c,x+722*z,y+554*z,140,.88*Math.exp(-(((t-2.08)/.21)**2)));
+  }else if(t<4.55){
+    c.translate(16*Math.sin(t*87),10*Math.cos(t*71));
+    c.drawImage(images.siegeCity,-45,-26,W+90,H+52);
+    breach(c,images.siegeGate,impact);
+    if(impact>=0)light(c,800,500,1500,Math.exp(-impact*6));
+  }else{
+    const z=1+.28*(1-ease((t-4.55)/1.6))+.012*(t-4.55);
+    c.drawImage(images.saboteur,800*(1-z),98*(1-z),W*z,H*z);
+    light(c,1377,318,104,.7*Math.exp(-(((t-5.5)/.25)**2)));
+  }
+  c.restore();
+  ash(c,t);
+  c.fillStyle='rgba(7,4,10,'+Math.max(1-ease(t/.32),smooth((t-6.7)/.3))+')';
   c.fillRect(0,0,W,H);
 }

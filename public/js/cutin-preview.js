@@ -1,5 +1,6 @@
 import {sfx,initSfx} from './sfx.js';
-import {scenes,prepareCutin,stopCutin,IMPACT_TIME} from './cutins.js';
+import {scenes,prepareCutin,stopCutin} from './cutins.js';
+import {durationSeconds,soundCues} from './cutin-timing.js';
 const $=s=>document.querySelector(s);
 const stage=$('#stage'),slider=$('input'),nav=$('nav');
 const fromHash=()=>Math.max(0,scenes.findIndex(([key])=>key===location.hash.slice(1)));
@@ -30,7 +31,7 @@ function render(){
   if(!draw)return;
   draw(time/1000);
   slider.value=time;
-  $('output').value=(time/1000).toFixed(1)+' / 4.2';
+  $('output').value=(time/1000).toFixed(1)+' / '+(slider.max/1000).toFixed(1);
 }
 function play(on,auto=false){
   running=on;last=performance.now();if(!auto)controls();
@@ -44,8 +45,9 @@ async function select(i,paused=false,auto=false){
   try{
     const frame=await prepareCutin(stage,scenes[i][0]);
     if(!frame)return;
+    slider.max=durationSeconds(scenes[i][0])*1000;
     draw=frame;
-    if(paused)time=2100;
+    if(paused)time=slider.max/2;
     last=performance.now();render();
   }catch(err){if(i===selected)$('output').value='加载失败，请重试';console.warn(err)}
 }
@@ -53,9 +55,9 @@ function tick(now){
   if(running && draw && !document.hidden){
     const previous=time;
     time+=Math.max(0,now-last);
-    if(previous<IMPACT_TIME*1000 && time>=IMPACT_TIME*1000 && navigator.userActivation?.hasBeenActive
-      && !matchMedia('(prefers-reduced-motion: reduce)').matches)sfx.cutinImpact(scenes[selected][0]);
-    if(time>=4200){
+    if(navigator.userActivation?.hasBeenActive && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      soundCues(sfx,scenes[selected][0],previous/1000,time/1000);
+    if(time>=slider.max){
       const repeat=location.hash==='#pillage' && scenes[selected][0]==='pillage';
       select(repeat?selected:(selected+1)%scenes.length,false,true);
     }

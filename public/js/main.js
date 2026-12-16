@@ -8,6 +8,7 @@ import {
 } from './render.js';
 import { initSfx, sfx } from './sfx.js';
 import { initSound, duckBgm } from './sound.js';
+import { isStory, durationSeconds } from './cutin-timing.js';
 import { spotlight, clearSpotlight } from './spotlight.js';
 import { ic, opt } from './icons.js';
 import { playOpening as runOpening, stopOpening } from './opening.js';
@@ -315,7 +316,7 @@ function demoCardScene(key) {
     owner: others[0] ?? me, victim: others[0] ?? me, level: 2,
     hex: pick(land)?.id ?? 0,
     h1: h1?.id, h2: h2?.id, n1: h1?.number, n2: h2?.number,
-    res, from: Object.fromEntries(others.map((i) => [i, 1 + (i % 2)])),
+    res, from: Object.fromEntries(others.map((i) => [i, card === 'tradeMonopoly' ? 1 : 1 + (i % 2)])),
     r1: pick(RES5), r2: pick(RES5), d1: 1 + Math.floor(Math.random() * 6), d2: 1 + Math.floor(Math.random() * 6),
     hexes: hexes.filter((h) => h.terrain === terrain).slice(0, 3).map((h) => h.id), n: 2, levels: [1, 2, 3],
   };
@@ -3123,7 +3124,7 @@ function startCardScene(ev) {
   // 调试演示和实战共用同一入口，跳过或播完后才继续骰子与玩家选择。
   const vp = ev.type === 'progressVP';
   return new Promise((resolve) => spotlight({
-    ...spec, kind: 'card', progressCard: ev.card, dur: vp ? 3400 : 3600,
+    ...spec, kind: 'card', progressCard: ev.card, dur: isStory(ev.card) ? durationSeconds(ev.card) * 1000 : vp ? 3400 : 3600,
     onShow: vp ? () => sfx.fanfare() : undefined, onDone: resolve,
   }));
 }

@@ -314,13 +314,46 @@ export const sfx = {
     tone({ freq: 1320, type: 'sine', dur: 0.14, gain: 0.13, when: 0.16 });
     tone({ freq: 1980, type: 'sine', dur: 0.2, gain: 0.08, when: 0.22 });
   },
+  mineStrike(strength) {
+    noise({freq:1700,freq2:160,q:.8,dur:.38,gain:.19*strength});
+    tone({freq:126,freq2:44,type:'sine',dur:.4,gain:.24*strength});
+    for(const freq of [1340,2130,3170]){
+      tone({freq,type:'sine',dur:.68,gain:.044*strength});
+      tone({freq,type:'sine',dur:.43,gain:.012*strength,when:.23});
+    }
+  },
+  heartbeat() {
+    tone({freq:106,freq2:43,type:'sine',dur:.25,gain:.21});
+    tone({freq:85,freq2:39,type:'sine',dur:.21,gain:.13,when:.17});
+  },
+  healChime(dawn) {
+    const notes=dawn?[523,659,784,1047]:[392,587,784,1175];
+    notes.forEach((freq,i)=>tone({freq,type:'sine',dur:1.12,gain:.052,when:i*.09}));
+    noise({freq:740,freq2:2400,q:.6,dur:.76,gain:.053});
+  },
+  seaRush() {
+    noise({freq:330,freq2:1560,q:.53,dur:1.18,gain:.11});
+    noise({freq:1830,freq2:410,q:.6,dur:1.29,gain:.065,when:.26});
+  },
+  shipBell() {
+    for(const f of [736,1100,1738])tone({freq:f,type:'sine',gain:.04,dur:1.23});
+  },
+  turnPage() {
+    noise({ freq: 880, freq2: 4100, q: .8, dur: .19, gain: .095 });
+    noise({ freq: 3000, freq2: 480, q: .7, dur: .26, gain: .065, when: .08 });
+  },
+  knightClick() {
+    noise({ freq: 1220, q: 1.2, dur: .07, gain: .18 });
+    tone({ freq: 510, freq2: 260, type: 'triangle', dur: .12, gain: .16 });
+    tone({ freq: 1760, type: 'sine', dur: .72, gain: .052, when: .01 });
+  },
   siegeRumble() {
     noise({ freq: 130, freq2: 550, q: .7, dur: .9, gain: .12 });
     tone({ freq: 74, freq2: 49, type: 'triangle', dur: .95, gain: .12 });
   },
   // 进步卡定格：短低频下滑，叠加气流和明亮的泛音。
   cutinImpact(key) {
-    if (key === 'pillage') {
+    if (key === 'pillage' || key === 'saboteur') {
       this.boom();
       noise({ freq: 760, freq2: 90, q: .6, dur: 1.2, gain: .16, when: .16 });
       return;

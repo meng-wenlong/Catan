@@ -1,4 +1,11 @@
-import {drawSiege} from './siege.js';
+import {drawRoadStory} from './road-story.js';
+import {drawSmith} from './smith.js';
+import {drawMining} from './mining.js';
+import {drawMedicine} from './medicine.js';
+import {drawSpy} from './spy.js';
+import {drawVoyage} from './voyage.js';
+import {stories,isStory,impactTime} from './cutin-timing.js';
+import {drawBetrayal,drawSiege} from './siege.js';
 const W = 1600, H = 900, TAU = Math.PI*2;
 const {sin,cos,pow} = Math;
 const clamp = x => Math.max(0,Math.min(1,x));
@@ -7,9 +14,9 @@ const smooth = x => clamp(x)**2*(3-2*clamp(x));
 const pulse = (t,mid,d) => Math.exp(-(((t-mid)/d)**2));
 export const scenes = [
   ['alchemist','observatory','科学','#7affd9','炼金术士'],
-  ['spy','city','政治','#94caff','间谍'],
+  ['spy','spyLetter','政治','#dfadff','间谍'],
   ['merchantFleet','sea','贸易','#ffd485','商船队'],
-  ['medicine','glasshouse','科学','#91ffd8','医学'],
+  ['medicine','medicineFallen','科学','#91ffd8','医学'],
   ['wedding','chapel','政治','#ffc8dc','婚礼'],
   ['intrigue','court','政治','#dfadff','阴谋'],
   ['masterMerchant','harbor','贸易','#ffde83','商业大亨'],
@@ -23,10 +30,10 @@ export const scenes = [
   ['deserter', 'fortress', '政治', '#94caff','逃兵'],
   ['bishop', 'library', '政治', '#fddf84','主教'],
   ['diplomat', 'city', '政治', '#a3d9ff','外交官'],
-  ['saboteur', 'court', '政治', '#ff745c','破坏者'],
+  ['saboteur', 'siegeCity', '政治', '#ff745c','破坏者'],
   ['merchant', 'bazaar', '贸易', '#ffd986','商人'],
   ['commercialHarbor', 'harbor', '贸易', '#6fffee','商业港'],
-  ['resourceMonopoly', 'bazaar', '贸易', '#ffcc7e','资源垄断'],
+  ['resourceMonopoly', 'sea', '贸易', '#ffcc7e','资源垄断'],
   ['tradeMonopoly', 'bazaar', '贸易', '#f2acff','商品垄断'],
   ['constitution', 'library', '政治', '#ffda83','宪法'],
   ['crane', 'harbor', '科学', '#ffdf86','起重机'],
@@ -45,18 +52,27 @@ const bg=layer().getContext('2d'), actor=layer(), fx=layer().getContext('2d');
 const images={};
 const pending=new Map();
 let eventData={};
-const resourceNames=['wood','wheat','ore','sheep','brick','paper','coin','cloth'];
+const resources=['wood','wheat','ore','sheep','brick'];
+const commodities=['paper','coin','cloth'];
 const props={
-  bishop:['robber'], engineer:['piece-city-wall'], smith:['piece-knight2-white','piece-knight3-white'],
+  medicine:['medicineVial','medicineHeal'],
+  merchantFleet:['fleetLookout','fleetHelm','fleetArrival','wave'],
+  roadBuilding:['roadPaving','roadGlimmer','roadEncounter'],
+  tradeMonopoly:['tradeMeet','tradePact','tradePartners'],
+  resourceMonopoly:['commercialHarbor','fleetIsland'],
+  spy:['spyBow','spyKnight'],
+  saboteur:['siegeGate','warlord','deserter','betrayal'],
+  bishop:['robber'], engineer:['piece-city-wall'], smith:['smithHandover','smithOath','piece-knight2-white','piece-knight3-white'],
   warlord:['piece-knight1-white'], deserter:['piece-knight1-white'],
   crane:['icon-brick'],
-  mining:['icon-ore'], irrigation:['icon-wheat','wave'], commercialHarbor:['icon-wood','icon-cloth'],
+  mining:['mineCommand','mineStrike','icon-ore'], irrigation:['icon-wheat','wave'], commercialHarbor:['icon-wood','icon-cloth'],
 };
 function source(name){
   const dir=/^(?:icon-|piece-|robber$)/.test(name)?'opt':'cutins';
   const version={
-    diplomat:'?v=envoy1',intrigue:'?v=3',wedding:'?v=5',alchemist:'?v=atelier2',
-    warlord:'?v=2',medicine:'?v=2',inventor:'?v=2',masterMerchant:'?v=4',
+    tradeMeet:"?v=2",
+    resourceMonopoly:'?v=voyage1',spy:'?v=gambit1',saboteur:'?v=betrayal1',diplomat:'?v=envoy1',intrigue:'?v=3',wedding:'?v=5',alchemist:'?v=atelier2',
+    mining:'?v=expedition1',warlord:'?v=2',medicine:'?v=healing1',inventor:'?v=2',masterMerchant:'?v=4',
   };
   return '/assets/'+dir+'/'+name+'.webp'+(version[name]||'');
 }
@@ -68,7 +84,7 @@ async function load(name) {
   return img;
 }
 
-// 透明角色在独立网格上绑定动作，关节附近衰减，脸与船身保持刚性。
+// 炼金术士使用独立网格。
 async function makeRig() {
   const gl=actor.getContext('webgl2',{alpha:true,antialias:true});
   if(!gl) return null;
@@ -93,22 +109,9 @@ async function makeRig() {
     mesh.position.set(x,H-y,0); mesh.scale.set(w,w*2/3,1); mesh.rotation.z=-angle;
     for(let i=0;i<pos.count;i++) {
       const u=base[3*i]+.5,v=.5-base[3*i+1];
-      let dx=0,dy=0;
-      if(id===0){
-        // 只摆动发扣下方的辫梢。硬质臂环、手掌和躯干始终保持原画比例。
-        const tip=smooth((v-.79)/.21)*(1-smooth((u-.075)/.067));
-        dx=.012*tip*sin(4*t-5*v);
-      }else if(id===1){
-        // 抓牌时整个人物前移，仅让兜帽外侧和披风末端随风摆动。
-        const cape=smooth((u-.76)*4.2)+smooth((.4-u)*4)*smooth((.26-v)*7);
-        dy=.048*cape*sin(6*t-8*u-4*v);
-        dx=cape*.012*cos(6*t-4*v);
-      }else{
-        const wind=smooth((.68-v)*2.4);
-        dx=.022*wind*sin(5*t+7*v);
-        dy=.028*wind*sin(7*t-12*u)*smooth((u-.36)*3);
-      }
-      pos.setXYZ(i,u-.5+dx,.5-v-dy,0);
+      // 只摆动炼金术士的辫梢，保持手臂与躯干的原画比例。
+      const tip=smooth((v-.79)/.21)*(1-smooth((u-.075)/.067));
+      pos.setXYZ(i,u-.5+.012*tip*sin(4*t-5*v),.5-v,0);
     }
     pos.needsUpdate=true; renderer.render(scene,camera);
   };
@@ -179,9 +182,9 @@ function particles(id,t,burst,color) {
   for(let i=1;i<=125;i++){
     const f=(i*.61803)%1, a=i*2.4, z=(i*.137)%1;
     const r=(90+f*1050)*(.4+.55*burst+.1*t);
-    const x=(id===0?1180:id===1?430:740)+cos(a)*r;
-    const y=(id===0?275:id===1?420:760)+sin(a)*r*.63-t*38*z;
-    fx.save();fx.translate(x,y);fx.rotate(id===2?a:a+t*.24);
+    const x=(id===0?1180:740)+cos(a)*r;
+    const y=(id===0?275:760)+sin(a)*r*.63-t*38*z;
+    fx.save();fx.translate(x,y);fx.rotate(a+t*.24);
     fx.fillStyle=i%4?color:'#ffdb86';fx.globalAlpha=.2+.55*pow(sin(3*t+i),2);
     const size=1+z*3;
     fx.beginPath();fx.ellipse(0,0,size*(1+8*burst*(1-burst)),size*.58,0,0,TAU);fx.fill();
@@ -193,10 +196,13 @@ function particles(id,t,burst,color) {
 const title=document.createElement('div');
 title.className='pa-caption';
 const track=document.createElement('small');
-stage.append(title);
+const dialogue=document.createElement('div');
+dialogue.className='pa-dialogue';
+
+stage.append(title,dialogue);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const portraitScreen=matchMedia('(orientation: portrait)');
-export const IMPACT_TIME=1.01;
+export const IMPACT_TIME=impactTime();
 function cameraBeat(t,color,[focusX,focusY]=[W/2,H*.45]){
   const dt=t-IMPACT_TIME;
   const motion=!reduced.matches;
@@ -242,9 +248,7 @@ function portrait(name,t,color) {
   let x,y,w;
   const rise=ease((t-.09)/.94);
   const settle=sin(2.3*t)*4;
-  if(name==='medicine'){
-    x=740-790*(1-rise)+13*t; y=451+settle; w=1350+20*t;
-  }else if(name==='wedding'){
+  if(name==='wedding'){
     x=826+92*(1-smooth(t/1.6))-6*t; w=1332+18*t; y=w/3+4+settle;
   }else if(name==='intrigue'){
     x=725+34*t; y=454+settle; w=1362+490*(1-rise)+16*t;
@@ -263,7 +267,6 @@ function portrait(name,t,color) {
   fx.fillStyle=mask;fx.fillRect(0,0,W,H);
   fx.globalCompositeOperation='source-over';
   const anchor=(u,v)=>[x+w*(u-.5),y+w*(v-.5)*2/3];
-  if(name==='medicine') bubbles(...anchor(.824,.36),t,color);
   if(name==='wedding') petals(t,anchor(.405,.265),anchor(.56,.33));
   if(name==='intrigue') gambit(...anchor(.75,.25),t,color);
   if(name==='masterMerchant'){
@@ -272,20 +275,6 @@ function portrait(name,t,color) {
     coins(sx,sy,t);
     fx.restore();
     return [sx,sy];
-  }
-  fx.restore();
-}
-function bubbles(x,y,t,color) {
-  glow(fx,x,y,164,color,.22+.47*pulse(t,1.18,.24));
-  fx.save();
-  fx.globalCompositeOperation='lighter';
-  for(let i=1;i<=31;i++){
-    const f=(i*.618+t*.53)%1, r=(3+i%9)*sin(f*Math.PI);
-    const px=x+sin(i*1.43+f*3)*(75+f*145),py=y+28-f*340;
-    fx.globalAlpha=smooth((t-.45)/.7)*sin(f*Math.PI)*.8;
-    fx.strokeStyle=color;fx.lineWidth=1.8;
-    fx.beginPath();fx.arc(px,py,r,0,TAU);fx.stroke();
-    fx.fillStyle='white';fx.beginPath();fx.arc(px-r*.32,py-r*.42,r*.22,0,TAU);fx.fill();
   }
   fx.restore();
 }
@@ -340,6 +329,26 @@ let rig, fallback;
 function draw(id,t){
   if(reduced.matches)t=2.35;
   const [name,place,,color]=scenes[id];
+  if(isStory(name)){
+    (fallback?.canvas || actor).hidden=true;
+    fx.clearRect(0,0,W,H);
+    stage.style.setProperty('--depth','1');
+    if(reduced.matches)t=6;
+    const story=stories[name];
+    if(name==='roadBuilding')stage.style.setProperty('--road-shade',.24+.76*(smooth((t-2.94)/.32)*(1-smooth((t-4.92)/.22))+smooth((t-5.82)/.39)));
+    if(name==='spy')drawSpy(bg,images,t,glow);
+    else if(name==='saboteur')drawBetrayal(bg,images,t);
+    else if(name==='medicine')drawMedicine(bg,images,t,glow);
+    else if(name==='roadBuilding')drawRoadStory(bg,images,t,sprite,glow);
+    else if(name==='smith')drawSmith(bg,images,t,eventData.levels??[2,3],sprite,glow);
+    else if(name==='mining')drawMining(bg,images,t,eventData.n??2,sprite,glow);
+    else drawVoyage(bg,images,t,name,eventData,sprite,glow);
+    dialogue.style.opacity=smooth((t-story.start)/.18)*(1-smooth((t-story.end)/.19));
+    const reveal=ease((t-story.title)/.42);
+    title.style.opacity=reveal*(1-smooth((t-6.7)/.3));
+    title.style.transform='scale('+(1+.32*(1-reveal))+')';
+    return;
+  }
   if(name==='pillage'){
     (fallback?.canvas || actor).hidden=true;
     fx.clearRect(0,0,W,H);
@@ -354,10 +363,9 @@ function draw(id,t){
   const enter=ease((t-.08)/.87), out=smooth((t-3.78)/.42);
   const hit=pulse(t,1.04,.24), burst=ease((t-.88)/.91);
   const drift=sin(t*2.3), shake=sin(t*57)*hit*5;
-  const pan=id===1?-1:1;
   fx.clearRect(0,0,W,H);
-  sprite(bg,images[place],800+pan*(65*(1-enter)-10*t),450+shake,1840-140*enter+t*25);
-  bg.fillStyle='rgba(1,7,19,'+(id===2?.09:.36)+')';bg.fillRect(0,0,W,H);
+  sprite(bg,images[place],800+65*(1-enter)-10*t,450+shake,1840-140*enter+t*25);
+  bg.fillStyle='rgba(1,7,19,.36)';bg.fillRect(0,0,W,H);
   glow(bg,820,410,670,color,.28+hit*.32);
   const usePortrait=id>=3;
   (fallback?.canvas || actor).hidden=usePortrait;
@@ -368,28 +376,12 @@ function draw(id,t){
     fade(out,t);
     return;
   }
-  let x,y,w,angle;
-  if(id===0){
-    x=674-980*(1-enter)+9*t; y=465+180*(1-enter)+4*drift;
-    w=1260+18*t+24*hit;angle=-.12*(1-enter);
-    orbit(bg,720,410,580*enter+.1,t*.24,color);
-  }else if(id===1){
-    x=974+1140*(1-enter)-26*t-106*hit;y=483-280*(1-enter)+9*drift-20*hit;
-    w=1450+t*23+75*hit;angle=.19*(1-enter)-.028*drift;
-    const cut=clamp((t-.28)/.73);
-    fx.save();fx.translate(1650-1800*cut,120+600*cut);fx.rotate(-.32);
-    fx.globalAlpha=sin(cut*Math.PI);fx.fillStyle='#dcfaff';fx.shadowColor=color;fx.shadowBlur=28;
-    fx.fillRect(-1200,0,2400,7);fx.fillRect(-900,22,1800,2);fx.restore();
-  }else{
-    const rise=ease(t/1.43);
-    x=1190-298*rise-t*38; y=665-195*rise+26*sin(t*3.1);
-    w=480+650*rise+60*t;angle=.21*(1-rise)+.057*sin(t*2.95);
-    sprite(bg,images.wave,820+75*drift,491,1900,-.04);
-  }
-  y+=shake;
+  const x=674-980*(1-enter)+9*t, y=465+180*(1-enter)+4*drift+shake;
+  const w=1260+18*t+24*hit, angle=-.12*(1-enter);
+  orbit(bg,720,410,580*enter+.1,t*.24,color);
   if(rig)rig(id,t,x,y,w,angle);
   else {fallback.clearRect(0,0,W,H);sprite(fallback,images[name],x,y,w,angle)}
-  if(id===0 && t>.42){
+  if(t>.42){
     const show=ease((t-.42)/.74), lock=smooth((t-.72)/1.04);
     // 以原画掌心为锚点，跟随入场的整体旋转。
     const px=x+w*(.354*cos(angle)+.112*sin(angle));
@@ -402,28 +394,9 @@ function draw(id,t){
       const dy=side*(52*sin(theta)-25)-92*show+sin(4*t+side)*12;
       die(px+dx,py+dy,show*(92+12*side),side*(1-lock)*7,side===1);
     }
-  }else if(id===1){
-    const take=smooth((t-.57)/.62),collect=smooth((t-1.55)/.75);
-    const px=x-.235*w,py=y-.045*w;
-    for(const side of [-1,1]){
-      const fade=1-smooth((t-1.12)/.58);
-      if(fade>0)card(292+side*(135+350*(1-fade)),535+155*(1-fade),106*fade,side*.33,t*.23);
-    }
-    const cx=290+(px-290)*take+62*collect,cy=501+(py-501)*take+9*collect;
-    glow(fx,cx,cy,162,color,.28+.55*hit);
-    card(cx,cy,111+30*take,-.08+take*.47-collect*.78,TAU*collect);
-    glow(fx,x+.14*w,y-.09*w,65,color,.6*hit);
-  }else if(id===2){
-    sprite(fx,images.wave,740-100*sin(t*1.9),548+36*cos(t*3.2),1880+120*burst,.045*sin(3*t));
-    for(let i=0;i<130;i++){
-      const phase=(t*.81+i*.381)%1, speed=(i*.791)%1;
-      const px=x-w*.32-phase*(120+speed*440);
-      const py=738+phase*120-4*phase*(1-phase)*(80+speed*240);
-      fx.fillStyle='rgba(242,255,255,'+(1-phase)+')';fx.beginPath();fx.arc(px,py,1+speed*4,0,TAU);fx.fill();
-    }
   }
   particles(id,t,burst,color);
-  glow(fx,id===0?1170:id===1?390:413,id===2?610:335,990,color,.6*pulse(t,1.01,.082));
+  glow(fx,1170,335,990,color,.6*pulse(t,1.01,.082));
   cameraBeat(t,color);
   fade(out,t);
 }
@@ -444,9 +417,9 @@ export async function prepareCutin(host,key,ev={}){
   const files=key==='pillage'
     ? ['siegeCity','siegeGate','siegeCaptain','siegeFlag']
     : [key,scenes[id][1],...(props[key]||[])];
-  if(key==='merchantFleet')files.push('wave');
   if(key==='resourceMonopoly'||key==='tradeMonopoly'){
-    const res=resourceNames.includes(ev.res)?ev.res:key==='tradeMonopoly'?'coin':'wood';
+    const allowed=key==='tradeMonopoly'?commodities:resources;
+    const res=allowed.includes(ev.res)?ev.res:key==='tradeMonopoly'?'coin':'wood';
     files.push('icon-'+res);
     ev={...ev,res};
   }
@@ -456,7 +429,7 @@ export async function prepareCutin(host,key,ev={}){
     return pending.get(name);
   }));
   if(current!==generation)return null;
-  if(id<3){
+  if(id===0){
     rigReady??=makeRig().catch(()=>null);
     rig=await rigReady;
     if(!rig && !fallback){
@@ -474,9 +447,18 @@ export async function prepareCutin(host,key,ev={}){
   title.replaceChildren(track,scenes[id][4]);
   title.style.setProperty('--track',scenes[id][3]);
   stage.style.setProperty('--portrait-width',
-    (({alchemist:130,commercialHarbor:136,masterMerchant:126,spy:140,crane:125,roadBuilding:130,
-      merchant:132,merchantFleet:164,irrigation:131,medicine:137,inventor:134,smith:136,
-      mining:132,printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
+    (({alchemist:130,commercialHarbor:136,masterMerchant:126,crane:125,
+      merchant:132,irrigation:131,inventor:134,
+      printer:131,bishop:130,diplomat:135,engineer:131,deserter:130})[key]??154)+'vw');
+  stage.classList.toggle('pa-story',isStory(key));
+  stage.classList.toggle('pa-road',key==='roadBuilding');
+  stage.classList.toggle('pa-smith',key==='smith');
+  stage.classList.toggle('pa-mining',key==='mining');
+  stage.classList.toggle('pa-medicine',key==='medicine');
+  stage.classList.toggle('pa-spy',key==='spy');
+  stage.classList.toggle('pa-partners',key==='tradeMonopoly');
+  stage.classList.toggle('pa-voyage',key==='merchantFleet'||key==='resourceMonopoly');
+  dialogue.textContent=stories[key]?.line??'';
   host.replaceChildren(stage);
   return t=>{if(current===generation)draw(id,t)};
 }
@@ -484,7 +466,7 @@ export async function prepareCutin(host,key,ev={}){
 // 新牌使用刚性立绘，特效按独立轨迹叠加，所有时间参数均为秒。
 function illustrate(name,t,color){
   const enter=ease((t-.08)/.97);
-  const left=['engineer','warlord','tradeMonopoly','merchant','inventor','saboteur'].includes(name);
+  const left=['engineer','warlord','merchant','inventor'].includes(name);
   const direction=left?-1:1;
   const x=800+direction*(520*(1-enter)+50-15*t);
   const w=1340+23*t;
@@ -536,17 +518,12 @@ function illustrate(name,t,color){
         if(f) sprite(fx,images['piece-city-wall'],894+174*i,580+150*(1-f),196*f);
       }
       break;
-    case 'smith':
-      sparks(401,445,t);
-      knights(eventData.levels??[2,3],t,1020,color);
-      break;
-    case 'mining':
     case 'irrigation':{
       const n=eventData.n??2;
-      const img=images[name==='mining'?'icon-ore':'icon-wheat'];
+      const img=images['icon-wheat'];
       for(let i=0;i<n;i++){
         const f=ease((t-.56-i*.14)/.91);
-        const start=name==='mining'?310:680;
+        const start=680;
         if(f) sprite(fx,img,start+(1180-start)*f+(i-(n-1)/2)*98,350+190*f-162*sin(f*Math.PI),136*f,.3*sin(i+t));
       }
       break;
@@ -555,10 +532,6 @@ function illustrate(name,t,color){
     case 'constitution':
       pages(t,name==='printer');
       seal(1270,492,'+1','#9b3733',ease((t-1.05)/.48));
-      break;
-    case 'roadBuilding':
-      road(138,625,356,516,smooth((t-.36)/.8),color);
-      road(356,516,568,624,smooth((t-1.16)/.8),color);
       break;
     case 'warlord':
       knights(Array(eventData.n??3).fill(1),t,800,color);
@@ -579,12 +552,6 @@ function illustrate(name,t,color){
       }
       break;
     }
-    case 'saboteur':
-      for(let i=0;i<10;i++){
-        const side=i%2?1:-1, f=clamp((t-.55-.085*i)/1.55);
-        if(f>0&&f<1)card(800+side*(290+475*f),490-243*sin(f*Math.PI)+f*f*530,117*(1-f),side*f*4,f*TAU);
-      }
-      break;
     case 'merchant':
       coins(x+464,387,t);
       seal(1230,543,'2:1','#77501c',ease((t-.9)/.52));
@@ -595,18 +562,6 @@ function illustrate(name,t,color){
         sprite(fx,images[s<0?'icon-wood':'icon-cloth'],800+s*483*cos(a),524+s*112*sin(a),159,.13*s*cos(a));
       }
       break;
-    case 'tradeMonopoly':
-    case 'resourceMonopoly':{
-      const total=Object.values(eventData.from??{a:2,b:1}).reduce((a,b)=>a+b,0);
-      const img=images['icon-'+eventData.res];
-      for(let i=0;i<total;i++){
-        const f=ease((t-.46-.12*i)/1.16);
-        const a=i*2.4+f*1.6,r=925*(1-f)+72;
-        if(f)sprite(fx,img,800+r*cos(a),525+.43*r*sin(a),130-40*f,.24*cos(a));
-      }
-      if(total)seal(800,518,'×'+total,'#6a442a',ease((t-1.48)/.5));
-      break;
-    }
   }
   fx.restore();
 }
@@ -672,15 +627,6 @@ function knights(levels,t,center,color){
     glow(fx,x,570,144,color,.74*f);
     sprite(fx,images['piece-knight'+level+'-white'],x,696-f*128,140*f);
   });
-}
-function sparks(x,y,t){
-  for(let i=0;i<90;i++){
-    const f=clamp((t-.75-i%3*.37)/1.25);
-    if(f<=0||f>=1)continue;
-    const a=i*2.4,r=f*(250+i*5);
-    fx.save();fx.translate(x+r*cos(a),y+r*sin(a)+f*f*380);fx.rotate(a);
-    fx.fillStyle=i%2?'#ff9435':'#fff3b0';fx.globalAlpha=1-f;fx.fillRect(0,0,24*(1-f),3);fx.restore();
-  }
 }
 function pages(t,print){
   for(let i=0;i<8;i++){
