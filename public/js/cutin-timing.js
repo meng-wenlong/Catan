@@ -1,36 +1,48 @@
 // 预览和实战共用以秒计的时间轴。音效只在跨过落点时触发，跳过后不补播。
 export const stories={
   roadBuilding:{line:'「咦？这条路是你修的？」',start:3.37,end:4.98,title:5.88,impact:3.12},
-  tradeMonopoly:{line:'「我包下货源，你拿下航路。」',start:1.23,end:3.22,title:5.68,impact:3.64},
   smith:{line:'「将军，戴上它，平安回来。」',start:2.46,end:4.61,title:5.59,impact:2.15},
   irrigation:{line:'「跟我来，帮乡亲们把水引进田里！」',start:.18,end:2.42,title:5.62,impact:3.48},
   mining:{line:'「跟我来！矿脉就在前面！」',start:1.16,end:2.97,title:5.67,impact:3.23},
   medicine:{line:'「将军，别睡！看着我！」',start:1.68,end:3.02,title:5.7,impact:3.18},
   saboteur:{line:'「女王陛下，城门已开。」',start:1.64,end:3.28,title:4.97,impact:3.8},
-  spy:{line:'「主教大人，承让了。」',start:4.65,end:5.78,title:5.88,impact:3.12},
   merchantFleet:{line:'「看见灯塔了！全帆前进！」',start:1.66,end:3.05,title:5.32,impact:3.25},
   resourceMonopoly:{line:'「这片海湾，由我们独占！」',start:2.13,end:3.85,title:5.48,impact:4.96},
 };
+export const isMetro=key=>key?.startsWith('metro-');
 export const isStory=key=>Object.hasOwn(stories,key);
-export const durationSeconds=key=>isStory(key)?7:4.2;
+// 只有原持有者发生变化才演断援。空置后再授奖没有原持有者。
+export function roadAwardScene(ev){
+  if(ev.award!=='longestRoad')return null;
+  if(ev.from!=null && ev.from!==ev.player)return 'roadLost';
+  return ev.first && ev.player!=null?'longestRoad':null;
+}
+export const isRoadFilm=key=>key==='longestRoad'||key==='roadLost';
+const chapters={
+  legion:8,storm:8,triumph:8,snooze:5,printer:9,constitution:13,
+  intrigue:8,spy:7,diplomat:8,merchant:8,tradeMonopoly:8,masterMerchant:8,
+};
+export const isChapter=key=>Object.hasOwn(chapters,key);
+export const hasScore=key=>isMetro(key)||isRoadFilm(key)||isChapter(key);
+export const durationSeconds=key=>isChapter(key)?chapters[key]:key==='longestRoad'?18:isMetro(key)?9:(key==='roadLost'||isStory(key))?7:4.2;
 export const impactTime=key=>stories[key]?.impact??1.01;
 
 export function soundCues(sfx,key,previous,time){
+  if(hasScore(key))return;
   const crossed=at=>previous<at && time>=at && time-at<.18;
+  if(key==='crane'){
+    if(crossed(.28))sfx.knightClick();
+    if(crossed(.85))sfx.siegeRumble();
+    if(crossed(1.31)||crossed(1.76)||crossed(2.18))sfx.mineStrike(.19);
+    if(crossed(2.56))sfx.cutinImpact(key);
+    return;
+  }
   if(key==='roadBuilding'){
     if(crossed(1.37))sfx.build('road');
     if(crossed(impactTime(key)))sfx.healChime(false);
     if(crossed(4.87))sfx.turnPage();
     if(crossed(5.38))sfx.gainTick(0);
     if(crossed(5.76))sfx.gainTick(1);
-    return;
-  }
-  if(key==='tradeMonopoly'){
-    if(crossed(1.82))sfx.coin();
-    if(crossed(3.25))sfx.turnPage();
-    if(crossed(impactTime(key)))sfx.knightClick();
-    if(crossed(5.17))sfx.cutinImpact(key);
-    if(crossed(5.72))sfx.gainTick(1);
     return;
   }
   if(key==='smith'){
@@ -65,13 +77,5 @@ export function soundCues(sfx,key,previous,time){
     if(key==='merchantFleet' && crossed(3.26))sfx.seaRush();
     if(crossed(5.35))sfx.coin();
   }
-  if(key==='spy'){
-    if(crossed(2.8))sfx.turnPage();
-    if(crossed(4.35))sfx.turnPage();
-    if(crossed(5.9))sfx.cutinImpact(key);
-  }
-  if(crossed(impactTime(key))){
-    if(key==='spy')sfx.knightClick();
-    else sfx.cutinImpact(key);
-  }
+  if(crossed(impactTime(key)))sfx.cutinImpact(key);
 }

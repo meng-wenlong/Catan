@@ -721,3 +721,21 @@ test('ck：客户端 PROG_META 覆盖全部进步卡类型（含分数卡）', a
     assert.ok(clientTypes.has(type), `客户端 PROG_META 缺少 ${type}（${PROGRESS_NAME[type]}）`);
   }
 });
+
+test('赤焰军团只在第一次激活骑士时演出，军阀和常规激活共享标记', () => {
+  for (const warlordFirst of [false, true]) {
+    const g = newCK();
+    doSetup(g);
+    forceMain(g);
+    g.players[0].hand.wheat = 3;
+    g.players[0].progressCards.push({ type: 'warlord', deck: 'politics' });
+    g.knights[0] = { player: 0, level: 1, active: false };
+    if (warlordFirst) g.playProgress(0, 'warlord');
+    else g.activateKnight(0, 0);
+    assert.equal(g.events.at(-1).type, 'legion');
+    g.knights[1] = { player: 0, level: 1, active: false };
+    if (warlordFirst) g.activateKnight(0, 1);
+    else g.playProgress(0, 'warlord');
+    assert.equal(g.events.filter(e => e.type === 'legion').length, 1);
+  }
+});

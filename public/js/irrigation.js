@@ -8,7 +8,13 @@ function sluice(c,img,dt){
   const lift=85*ease(dt/.56);
   c.save();
   c.drawImage(img,0,0,1600,900);
-  c.drawImage(img,319,104,223,169,618,286-lift,432,328);
+  // 直接在逻辑画幅中裁切闸板，升到顶时与原画完全重合。
+  c.save();
+  c.beginPath();
+  c.rect(618,286-lift,432,328);
+  c.clip();
+  c.drawImage(img,0,85-lift,1600,900);
+  c.restore();
   c.strokeStyle='#d8ffff';
   c.lineCap='round';
   for(let i=0;i<145;i++){

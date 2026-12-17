@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import compression from 'compression';
 import { Server } from 'socket.io';
+import { syncRollReminder } from './rollReminder.js';
 import { Game } from './game.js';
 import { PLAYER_COLORS, COLOR_NAMES } from './constants.js';
 
@@ -119,6 +120,10 @@ function syncSbTimer(room) {
 
 function broadcastGame(room) {
   if (!room.game) return;
+  syncRollReminder(room, (data) => {
+    roomEmit(room, 'rollReminder', data);
+    emitSpectators(room, 'rollReminder', data);
+  });
   const pub = room.game.publicState();
   const hostIndex = room.players.findIndex((p) => p.token === room.hostToken);
   // sbRemaining：建设窗口自动结束的剩余毫秒（发相对值，客户端按收到时刻换算，不受时钟偏差影响）
@@ -183,7 +188,7 @@ const EMOTES = ['😄', '😂', '😭', '😡', '🤔', '😱', '👍', '👎', 
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (now - room.createdAt > 24 * 3600 * 1000) { clearSbTimer(room); rooms.delete(code); }
+    if (now - room.createdAt > 24 * 3600 * 1000) { clearSbTimer(room); clearTimeout(room.rollWait?.timer); rooms.delete(code); }
   }
 }, 3600 * 1000);
 
@@ -408,6 +413,7 @@ io.on('connection', (socket) => {
     if (room.hostToken !== myToken) return fail('只有房主可以结束本局');
     if (!room.game) return fail('游戏尚未开始');
     room.game = null;
+    syncRollReminder(room);
     clearSbTimer(room);
     roomEmit(room, 'returnToLobby');
     emitSpectators(room, 'returnToLobby');
@@ -444,6 +450,7 @@ io.on('connection', (socket) => {
     // 清空残留引用：其他成员的连接仍握着此 room，防止销毁后继续收发
     room.players = [];
     room.game = null;
+    syncRollReminder(room);
     room.picking = null;
     myRoom = null;
     myToken = null;

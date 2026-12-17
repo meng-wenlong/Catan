@@ -124,50 +124,26 @@ function haul(c,icon,total,x,y,scale,sprite){
   c.fillText('×'+total,49,4,131);c.restore();
 }
 
-// 从丝商的摊位到共同签约的港口，火漆印把两份契约和收拢的商品连在一起。
-function partnership(c,images,t,ev,sprite,glow){
+// 只展示实际收取的商品。预览没有事件数据时展示三件，空收获保留 ×0。
+export function partnership(c,images,t,ev,sprite,glow){
   const icon=images['icon-'+ev.res];
   const total=Object.values(ev.from??{a:1,b:1,c:1}).reduce((sum,n)=>sum+n,0);
-  if(t<1.16){
-    const enter=ease(t/1.16);
-    shot(c,images.bazaar,1.17-.12*enter);
-    const w=1510-140*enter;
-    sprite(c,images.tradeMonopoly,926-120*enter,w/3+6,w);
-  }else if(t<3.43){
-    shot(c,images.tradeMeet,1+.19*ease((t-1.16)/2.6),766,424);
-    glow(c,766,424,68,'#ffd065',.52*pulse((t-1.82)/.19));
-  }else if(t<5.17){
-    const dt=t-3.43;
-    shot(c,images.tradePact,1+.52*(1-ease(dt/1.35)),944,530);
-    glow(c,944,530,240,'#ffb751',.75*pulse((dt-.21)/.2));
+  if(t>=4&&t<6){
     for(let i=0;i<total;i++){
-      const f=clamp((dt-.24-.69*i/total)/.76);
+      const f=clamp((t-4.21-.78*i/total)/.83);
       if(f<=0||f>=1)continue;
-      const x=944+(i%2?669:-985)*(1-f);
-      const y=530+(i%3-1)*218*(1-f)-196*sin(f*PI);
+      const x=900+(i%2?815:-1030)*(1-f);
+      const y=594+(i%3-1)*224*(1-f)-216*sin(f*PI);
       glow(c,x,y,127,'#ffda98',.47);
       sprite(c,icon,x,y,139*sin(f*PI)**.42,(1-f)*.6*(i%2?1:-1));
     }
-  }else{
-    const dt=t-5.17;
-    shot(c,images.tradePartners,1+.39*(1-ease(dt/1.21)),812,427);
-    glow(c,854,514,145,'#ffd788',.59*pulse((dt-.54)/.19));
-    haul(c,icon,total,1258,588,ease((dt-.51)/.35),sprite);
   }
-  c.save();
-  c.fillStyle='#ffe899';
-  for(let i=0;i<53;i++){
-    const f=(i*.618+t*(.17+i%4*.03))%1;
-    c.globalAlpha=.55*sin(f*PI);
-    c.beginPath();c.arc((i*179+92*f)%1600,918-943*f,1+i%4,0,2*PI);c.fill();
-  }
-  c.restore();
-  glow(c,843,472,1420,'#ffdb93',.82*pulse((t-5.17)/.14));
+  if(t>=6)haul(c,icon,total,1258,557,ease((t-6.18)/.36),sprite);
+  glow(c,843,472,1420,'#ffdb93',.74*pulse((t-6)/.14));
 }
 
 export function drawVoyage(c,images,t,key,ev,sprite,glow){
   if(key==='merchantFleet')passage(c,images,t,sprite,glow);
-  else if(key==='tradeMonopoly')partnership(c,images,t,ev,sprite,glow);
   else monopoly(c,images,t,ev,sprite,glow);
   c.fillStyle='rgba(4,14,30,'+Math.max(1-ease(t/.32),clamp((t-6.72)/.28))+')';
   c.fillRect(0,0,1600,900);

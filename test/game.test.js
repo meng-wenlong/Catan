@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { roadAwardScene } from '../public/js/cutin-timing.js';
 import { Game } from '../server/game.js';
 import { longestRoadLength } from '../server/longestRoad.js';
 
@@ -313,4 +314,56 @@ test('掷出 7：超过 7 张手牌需要弃一半', () => {
   g.discard(1, { wood: 4, brick: 0, sheep: 0, wheat: 0, ore: 0 });
   assert.equal(g.turn.state, 'robber');
   g.rng = origRng;
+});
+
+test('最长道路首次颁奖播放伏击，易主和截断播放断援，空置后再授奖不播放', () => {
+  const g = newGame();
+  // 两条互不相交的直路，各有六个可建路段。
+  g.board.edges = Array.from({ length: 12 }, (_, id) => {
+    const v1 = id < 6 ? id : id + 1;
+    return { id, v1, v2: v1 + 1 };
+  });
+  g.roads = { 0: 0, 1: 0, 2: 0, 3: 0, 6: 1, 7: 1, 8: 1, 9: 1 };
+  g.updateLongestRoad();
+  assert.equal(g.awards.longestRoad, null);
+  g.roads[4] = 0;
+  g.updateLongestRoad();
+  g.roads[10] = 1;
+  g.updateLongestRoad(); // 并列时原持有者保留
+  g.roads[11] = 1;
+  g.updateLongestRoad();
+  assert.deepEqual(g.events.filter(e => e.type === 'award').map(e => [e.player, e.first]),
+    [[0, true], [1, false]]);
+
+  assert.deepEqual(g.events.filter(e => e.type === 'award').map(roadAwardScene),
+    ['longestRoad', 'roadLost']);
+  for (let i = 0; i < 35; i++) g.addEvent('turnEnd'); // 首次获奖事件已离开历史窗口
+  g.buildings[2] = g.buildings[10] = { type: 'settlement', player: 2 };
+  g.updateLongestRoad();
+  assert.equal(g.awards.longestRoad, null);
+  delete g.buildings[2];
+  g.updateLongestRoad();
+  assert.equal(g.events.at(-1).player, 0);
+  assert.equal(g.events.at(-1).first, false);
+  assert.deepEqual(g.events.filter(e => e.type === 'award').map(roadAwardScene),
+    ['roadLost', null]);
+  assert.equal(roadAwardScene({ award: 'largestArmy', from: 0, player: 1 }), null);
+});
+
+test('最长道路持有者被截断，另两家并列时只演一次断援', () => {
+  const g = newGame();
+  g.board.edges = Array.from({ length: 18 }, (_, id) => {
+    const v1 = id + Math.floor(id / 6);
+    return { id, v1, v2: v1 + 1 };
+  });
+  for (let i = 0; i < 18; i++) {
+    if (i !== 11 && i !== 17) g.roads[i] = Math.floor(i / 6);
+  }
+  g.updateLongestRoad();
+  g.buildings[3] = { type: 'settlement', player: 1 };
+  g.updateLongestRoad();
+  g.updateLongestRoad();
+  assert.equal(g.awards.longestRoad, null);
+  assert.deepEqual(g.events.filter(e => e.type === 'award').map(roadAwardScene),
+    ['longestRoad', 'roadLost']);
 });

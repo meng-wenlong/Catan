@@ -33,6 +33,10 @@ export function clearSpotlight() {
   if (skipFn) skipFn();
 }
 
+export function dismissRollReminder() {
+  if (stage?.classList.contains('sp-reminder')) skipFn?.();
+}
+
 function next() {
   const item = queue.shift();
   if (!item) { playing = false; return; }
@@ -52,7 +56,12 @@ function show(item) {
   st.className = `sp-${item.kind || 'banner'}`;
   st.style.setProperty('--sp-accent', item.accent || '#e6b345');
 
-  let stopArt;
+  let stopArt, timer;
+  // 剧情片等分镜解码完再计时，仍可在加载期间点击跳过。
+  const restartTimer = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(finish, ms);
+  };
   const progress = Boolean(item.progressCard);
   if (progress) st.classList.add('sp-progress');
   if (item.kind === 'card') {
@@ -68,7 +77,17 @@ function show(item) {
           <div class="sp-desc">${esc(item.desc)}</div>
         </div>
       </div>`;
-    if (progress) stopArt = playProgressArt(st, item);
+    if (item.progressCard === 'snooze') {
+      st.classList.add('sp-reminder');
+      if (item.onRoll) {
+        const roll = document.createElement('button');
+        roll.className = 'sp-roll';
+        roll.textContent = '立即掷骰';
+        roll.onclick = item.onRoll;
+        st.append(roll);
+      }
+    }
+    if (progress) stopArt = playProgressArt(st, item, restartTimer);
   } else if (item.kind === 'barbarian') {
     st.innerHTML = `
       <div class="sp-scrim heavy"></div>
@@ -119,5 +138,5 @@ function show(item) {
     }, 280);
   };
   skipFn = finish;
-  const timer = setTimeout(finish, item.dur || 3200);
+  restartTimer(item.dur || 3200);
 }

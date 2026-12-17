@@ -73,6 +73,7 @@ export class Game {
     };
     this.trade = null;
     this.awards = { longestRoad: null, largestArmy: null };
+    this.longestRoadAwarded = false; // 奖励被截断后可空置，首次颁奖标记保留到本局结束
     this.winner = null;
     this.log = [];
     this.logSeq = 0;
@@ -897,7 +898,9 @@ export class Game {
         this.addLog(`${this.players[holders[0]].name} 获得最长道路（${maxLen} 段，+2 分）！`);
         this.addEvent('award', {
           award: 'longestRoad', player: holders[0], from: prev ? prev.player : null, n: maxLen,
+          first: !this.longestRoadAwarded,
         });
+        this.longestRoadAwarded = true;
       }
       this.awards.longestRoad = { player: holders[0], length: maxLen };
     } else {

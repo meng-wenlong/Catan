@@ -2227,3 +2227,10 @@ body:has(#card-scene.show, #spotlight.sp-progress.show, #modal-improve:not(.hidd
 @media(prefers-reduced-motion:reduce) {
   #spotlight.sp-progress.hide { transition:none; }
 }
+
+#spotlight .sp-roll {
+  position:absolute; right:4%; bottom:max(4%,env(safe-area-inset-bottom)); z-index:3;
+  padding:.65em 1.3em; border:1px solid #fff1b1; border-radius:2em;
+  color:#44250c; background:linear-gradient(#fff0ad,#eba13c);
+  font-size:clamp(16px,2.6vmin,28px); font-weight:800; box-shadow:0 3px 18px #22140099;
+}

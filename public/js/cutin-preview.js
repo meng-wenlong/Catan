@@ -1,12 +1,19 @@
 import {sfx,initSfx} from './sfx.js';
 import {scenes,prepareCutin,stopCutin} from './cutins.js';
-import {durationSeconds,soundCues} from './cutin-timing.js';
+import {cutinScore} from './cutin-score.js';
+import {durationSeconds,soundCues,hasScore} from './cutin-timing.js';
 const $=s=>document.querySelector(s);
 const stage=$('#stage'),slider=$('input'),nav=$('nav');
 const fromHash=()=>Math.max(0,scenes.findIndex(([key])=>key===location.hash.slice(1)));
 let selected=fromHash(),time=0,last=0,running=false,draw;
 initSfx();
-let idle;
+let idle,score;
+function syncScore(){
+  if(!running || document.hidden)score?.pause();
+  else if(navigator.userActivation?.hasBeenActive)score?.play(time/1000);
+}
+document.addEventListener('visibilitychange',()=>{last=performance.now();syncScore()});
+
 function controls(){
   document.body.classList.remove('quiet');
   clearTimeout(idle);
@@ -35,10 +42,15 @@ function render(){
 }
 function play(on,auto=false){
   running=on;last=performance.now();if(!auto)controls();
+  syncScore();
   $('#toggle').textContent=running?'暂停':'继续';
 }
 async function select(i,paused=false,auto=false){
-  selected=i;time=0;draw=null;play(!paused,auto);
+  score?.pause();score=null;
+  const scored=hasScore(scenes[i][0]);
+  const waitForClick=scored && !navigator.userActivation?.hasBeenActive;
+  selected=i;time=0;draw=null;play(!paused && !waitForClick,auto);
+  if(waitForClick)$('#toggle').textContent='播放 ♫';
   tabs.forEach((el,k)=>el.setAttribute('aria-pressed',String(k===i)));
   $('output').value='载入中';
   stopCutin();
@@ -47,8 +59,9 @@ async function select(i,paused=false,auto=false){
     if(!frame)return;
     slider.max=durationSeconds(scenes[i][0])*1000;
     draw=frame;
+    if(scored)score=cutinScore(scenes[i][0]);
     if(paused)time=slider.max/2;
-    last=performance.now();render();
+    last=performance.now();render();syncScore();
   }catch(err){if(i===selected)$('output').value='加载失败，请重试';console.warn(err)}
 }
 function tick(now){

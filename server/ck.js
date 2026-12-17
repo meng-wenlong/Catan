@@ -209,6 +209,13 @@ export const ckMethods = {
     this.addLog(`${this.players[p].name} 将骑士升到 ${k.level} 级`);
   },
 
+  // 常规激活和军阀批量激活共用本局唯一的入伍演出。
+  announceFirstActivation(p) {
+    if (this.legionFormed) return;
+    this.legionFormed = true;
+    this.addEvent('legion', { player: p });
+  },
+
   activateKnight(p, v) {
     this.requireCK();
     this.requireBuild(p);
@@ -220,6 +227,7 @@ export const ckMethods = {
     k.active = true;
     k.activatedTurn = this.turn.count;
     this.addEvent('build', { player: p, kind: 'knight', vertex: v });
+    this.announceFirstActivation(p);
     this.addLog(`${this.players[p].name} 激活了骑士`);
   },
 
@@ -984,6 +992,7 @@ export const ckMethods = {
           k.active = true;
           k.activatedTurn = this.turn.count;
         }
+        this.announceFirstActivation(p);
         this.addLog(`${pl.name} 免费激活了 ${idle.length} 名骑士`);
         break;
       }

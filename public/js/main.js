@@ -8,8 +8,8 @@ import {
 } from './render.js';
 import { initSfx, sfx } from './sfx.js';
 import { initSound, duckBgm } from './sound.js';
-import { isStory, durationSeconds } from './cutin-timing.js';
-import { spotlight, clearSpotlight } from './spotlight.js';
+import { isStory, durationSeconds, roadAwardScene, isChapter } from './cutin-timing.js';
+import { spotlight, clearSpotlight, dismissRollReminder } from './spotlight.js';
 import { ic, opt } from './icons.js';
 import { playOpening as runOpening, stopOpening } from './opening.js';
 import { startConfetti, stopConfetti } from './confetti.js';
@@ -676,6 +676,9 @@ let holdTimer = null;
 socket.on('state', (state) => {
   // 换状态前留住旧手牌：偷牌事件不含具体牌（公开不剧透），自己偷到哪张靠新旧差推断
   const oldHand = S?.you?.hand ? { ...S.you.hand } : null;
+  if (state.phase !== 'play' || state.turn.state !== 'preroll' || state.turn.count !== S?.turn.count) {
+    dismissRollReminder();
+  }
   S = state;
   window.__S = state; // 调试/测试用
   // 建设窗口自动结束时刻：服务端发的是剩余毫秒，按收到时刻换算成本地时间
@@ -3040,6 +3043,25 @@ function stepSpotlight(item) {
   animStep((done) => spotlight({ ...item, onDone: done }));
 }
 
+function chapterItem(key, title, accent) {
+  return { kind: 'card', progressCard: key, title, accent, dur: durationSeconds(key) * 1000 };
+}
+
+// 等待期间才有效，掷骰或换局后不要补播排队中的提醒。
+socket.on('rollReminder', ({ count, player }) => {
+  const waiting = () => S?.phase === 'play' && S.turn.count === count
+    && S.turn.player === player && S.turn.state === 'preroll' && !S.turn.rolled;
+  if (!waiting()) return;
+  animStep(done => {
+    if (!waiting()) return done();
+    spotlight({
+      ...chapterItem('snooze', `轮到 ${S.players[player].name} 掷骰了`, '#ffd582'),
+      onRoll: isMyTurn() ? () => { if (waiting()) $('roll-big').click(); } : null,
+      onDone: done,
+    });
+  });
+});
+
 function stepRaidScene(ev) {
   animStep(async done => {
     let cutin;
@@ -3124,8 +3146,8 @@ function startCardScene(ev) {
   // 调试演示和实战共用同一入口，跳过或播完后才继续骰子与玩家选择。
   const vp = ev.type === 'progressVP';
   return new Promise((resolve) => spotlight({
-    ...spec, kind: 'card', progressCard: ev.card, dur: isStory(ev.card) ? durationSeconds(ev.card) * 1000 : vp ? 3400 : 3600,
-    onShow: vp ? () => sfx.fanfare() : undefined, onDone: resolve,
+    ...spec, kind: 'card', progressCard: ev.card, dur: isStory(ev.card) || isChapter(ev.card) ? durationSeconds(ev.card) * 1000 : vp ? 3400 : 3600,
+    onShow: vp && !isChapter(ev.card) ? () => sfx.fanfare() : undefined, onDone: resolve,
   }));
 }
 async function showProgressBoard(ev) {
@@ -3341,6 +3363,19 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         break;
       // 最长道路 / 最大军队易主：中央公告（+2 分的大事件，值得全桌看清）
       case 'award': {
+        const film = roadAwardScene(ev);
+        if (film) {
+          const winner = S.players[ev.player];
+          const previous = S.players[ev.from];
+          const title = winner
+            ? `${winner.name} ${previous ? '夺得' : '获得'}最长道路 · ${ev.n} 段 · +2 分`
+            : `${previous.name} 失去最长道路 · 奖励空置`;
+          stepSpotlight({
+            kind: 'card', progressCard: film, accent: winner?.color || '#bb6742',
+            title, dur: durationSeconds(film) * 1000,
+          });
+          break;
+        }
         const meta = ev.award === 'largestArmy'
           ? { icon: ic('swords'), name: '最大军队' }
           : { icon: ic('road'), name: '最长道路' };
@@ -3407,7 +3442,14 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         });
         break;
       // ---- 城市与骑士 ----
+      case 'legion':
+        stepSpotlight(chapterItem('legion', `${S.players[ev.player].name} 首次激活骑士`, '#eaa548'));
+        break;
       case 'ship':
+        if (ev.pos === S.ck.barbarians.track - 1) {
+          stepSpotlight(chapterItem('storm', '海盗距离登陆仅剩一格', '#d75049'));
+          break;
+        }
         animStep((done) => {
           sfx.ship();
           setTimeout(done, 500); // 同批的来袭结算（barbarian）让号角先响完
@@ -3426,27 +3468,18 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         });
         break;
       case 'defender':
+        stepSpotlight(chapterItem('triumph', `${S.players[ev.player].name} 成为卡坦守护者 · +1 分`, '#ffd584'));
+        break;
+      case 'metropolis': {
+        const key = 'metro-' + ev.track;
         stepSpotlight({
-          kind: 'banner',
-          icon: ic('medal'),
-          title: `${S.players[ev.player].name} 成为卡坦守护者`,
-          sub: '+1 分',
-          accent: '#2e8b57',
-          dur: 3000,
-          onShow: () => sfx.fanfare(),
+          kind: 'card', progressCard: key,
+          title: S.players[ev.player].name + ' 建立了' + TRACK_META[ev.track].name + '大都会 · +2 分',
+          name: '', desc: '', accent: TRACK_META[ev.track].color,
+          dur: durationSeconds(key) * 1000,
         });
         break;
-      case 'metropolis':
-        stepSpotlight({
-          kind: 'banner',
-          img: '/assets/opt/metropolis.webp',
-          title: `${S.players[ev.player].name} 建立${TRACK_META[ev.track]?.name || ''}大都会！`,
-          sub: '+2 分',
-          accent: TRACK_META[ev.track]?.color,
-          dur: 3400,
-          onShow: () => sfx.fanfare(),
-        });
-        break;
+      }
       case 'progressVP':
       case 'playProgress':
         stepCardScene(ev);
