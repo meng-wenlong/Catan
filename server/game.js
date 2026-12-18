@@ -73,6 +73,7 @@ export class Game {
     };
     this.trade = null;
     this.awards = { longestRoad: null, largestArmy: null };
+    this.cityBuilt = false; // 初始放置不计入首次升城，城市被毁后也不重置
     this.longestRoadAwarded = false; // 奖励被截断后可空置，首次颁奖标记保留到本局结束
     this.winner = null;
     this.log = [];
@@ -578,12 +579,18 @@ export class Game {
     const b = this.buildings[v];
     if (!b || b.player !== p || b.type !== 'settlement') this.err('只能升级自己的村庄');
     this.pay(p, COSTS.city);
-    b.type = 'city';
-    this.players[p].pieces.city--;
-    this.players[p].pieces.settlement++;
-    this.addEvent('build', { player: p, kind: 'city', vertex: v });
+    this.upgradeSettlement(p, v);
     this.addLog(`${this.players[p].name} 将村庄升级为城市`);
     this.checkWin();
+  }
+
+  // 普通建造与医学共用同一次首城演出。
+  upgradeSettlement(p, v) {
+    this.buildings[v].type = 'city';
+    this.players[p].pieces.city--;
+    this.players[p].pieces.settlement++;
+    this.addEvent('build', { player: p, kind: 'city', vertex: v, firstCity: !this.cityBuilt });
+    this.cityBuilt = true;
   }
 
   // ---------- 发展卡 ----------

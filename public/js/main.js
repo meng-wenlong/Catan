@@ -273,12 +273,13 @@ function buildDevPanel() {
     else if (a === 'give') send({ type: 'devGiveNPC', target: +$('dev-npc').value, card: $('dev-card').value, n: 1 });
     else if (a === 'scene') demoCardScene($('dev-scene').value);
   });
-  // 演示下拉：只列已有演出的卡（进步卡 + 发展卡）
+  // 演示下拉：事件与已有演出的进步卡、发展卡
   $('dev-scene').innerHTML = [
+    ['firstCity', '事件·首次建造城市'], ['metroLoss', '事件·失去大都会'],
     ['barbarian', '事件·击退海盗'], ['pillage', '事件·城市被摧毁'],
     ...Object.entries(PROG_META).map(([k, v]) => [k, `进步卡·${v.name}`]),
     ...Object.entries(DEV_META).map(([k, v]) => [`dev:${k}`, `发展卡·${v.name}`]),
-  ].filter(([k]) => k === 'barbarian' || k === 'pillage' || hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  ].filter(([k]) => ['barbarian', 'pillage', 'firstCity', 'metroLoss'].includes(k) || hasCardScene(k.replace(/^dev:/, ''))).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 }
 
 const PROG_DECK_OF = {
@@ -289,6 +290,12 @@ const PROG_DECK_OF = {
 // 调试：不改局面，直接按当前局面拼一个假事件播放该卡的演出（受害者/宾客 = 全部其他玩家，目标地块随机挑）
 function demoCardScene(key) {
   if (!key || !S) return;
+  if (key === 'firstCity' || key === 'metroLoss') {
+    stepSpotlight(key === 'firstCity'
+      ? chapterItem(key, '首次建造城市', '#ffbc79')
+      : chapterItem(key, '失去大都会', '#e27965'));
+    return;
+  }
   if (key === 'barbarian' || key === 'pillage') {
     const city = Object.entries(S.buildings).find(([, b]) => b.type === 'city');
     if (!S.ck || (key === 'pillage' && !city)) return toast('请在城市与骑士模式中建城后预览');
@@ -3233,6 +3240,7 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         break;
       }
       case 'build':
+        if (ev.firstCity) stepSpotlight(chapterItem('firstCity', S.players[ev.player].name + ' 建成了第一座城市', '#ffbc79'));
         animStep((done) => {
           sfx.build(ev.kind);
           // 村庄升级城市（含药剂师半价建城）：城头撒金色星光庆祝
@@ -3471,6 +3479,11 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         stepSpotlight(chapterItem('triumph', `${S.players[ev.player].name} 成为卡坦守护者 · +1 分`, '#ffd584'));
         break;
       case 'metropolis': {
+        if (ev.from != null && ev.from !== ev.player) {
+          const city = TRACK_META[ev.track].name + '大都会';
+          stepSpotlight(chapterItem('metroLoss', `${S.players[ev.player].name} 从 ${S.players[ev.from].name} 手中夺走了${city} · +2 分`, '#e27965'));
+          break;
+        }
         const key = 'metro-' + ev.track;
         stepSpotlight({
           kind: 'card', progressCard: key,

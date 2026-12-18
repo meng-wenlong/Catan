@@ -221,6 +221,7 @@ test('ck：城市升级消耗商品并解锁能力/大都会', () => {
   g.buyImprovement(0, 'trade');
   assert.equal(g.metropolis.trade.player, 0);
   assert.equal(g.victoryPoints(0, true), vpBefore + 2);
+  assert.equal(g.events.findLast(e => e.type === 'metropolis').from, null);
 });
 
 test('ck：5 级可从停留在 4 级的对手手中夺走大都会', () => {
@@ -236,6 +237,7 @@ test('ck：5 级可从停留在 4 级的对手手中夺走大都会', () => {
   g.players[0].hand.cloth = 5;
   g.buyImprovement(0, 'trade');
   assert.equal(g.players[0].improvements.trade, 5);
+  assert.equal(g.events.findLast(e => e.type === 'metropolis').from, 1);
   assert.equal(g.metropolis.trade.player, 0);
 });
 
@@ -362,6 +364,28 @@ test('ck：破坏者让分数不低于出牌者的玩家弃一半手牌', () => 
   g.discard(1, { wood: 2 });
   if (Object.keys(g.turn.pendingDiscards).length === 0) {
     assert.equal(g.turn.state, 'main'); // 弃完回到 main，不进强盗流程
+  }
+});
+
+test('ck：初始城市不占用首城，普通建造与医学共享一次全局首城', () => {
+  for (const doctor of [0, 1]) {
+    const g = newCK();
+    doSetup(g);
+    assert.ok(!g.events.some(e => e.firstCity));
+    for (const p of [0, 1]) {
+      forceMain(g, p);
+      const vertex = Number(Object.keys(g.buildings).find(
+        v => g.buildings[v].player === p && g.buildings[v].type === 'settlement',
+      ));
+      Object.assign(g.players[p].hand, { ore: 3, wheat: 2 });
+      if (p === doctor) {
+        g.players[p].progressCards.push({ type: 'medicine', deck: 'science' });
+        g.playProgress(p, 'medicine', { vertex });
+      } else g.buildCity(p, vertex);
+      const event = g.events.findLast(e => e.type === 'build');
+      assert.equal(event.firstCity, p === 0);
+      assert.equal(event.vertex, vertex);
+    }
   }
 });
 
@@ -525,6 +549,7 @@ test('ck：多座城市时大都会由玩家自选', () => {
   assert.equal(g.turn.state, 'main');
   assert.equal(g.metropolis.trade.vertex, spare);
   assert.equal(g.victoryPoints(0, true), vpBefore + 2);
+  assert.equal(g.events.findLast(e => e.type === 'metropolis').from, null);
 });
 
 test('ck：商业大亨查看手牌并自选 2 张', () => {

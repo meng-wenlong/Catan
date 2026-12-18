@@ -439,7 +439,7 @@ export const ckMethods = {
     if (m) this.addLog(`${this.players[p].name} 从 ${this.players[m.player].name} 手中夺走了${TRACK_NAME[track]}大都会！`);
     else this.addLog(`${this.players[p].name} 建立了${TRACK_NAME[track]}大都会（+2 分）！`);
     this.metropolis[track] = { player: p, vertex: v };
-    this.addEvent('metropolis', { player: p, track, vertex: v });
+    this.addEvent('metropolis', { player: p, track, vertex: v, from: m?.player ?? null });
   },
 
   chooseMetropolis(p, v) {
@@ -1083,10 +1083,7 @@ export const ckMethods = {
         if (!this.canAfford(p, cost)) this.err('资源不足（医学升城需要 2矿石 1小麦）');
         spend().vertex = Number(payload.vertex);
         this.pay(p, cost);
-        b.type = 'city';
-        this.players[p].pieces.city--;
-        this.players[p].pieces.settlement++;
-        this.addEvent('build', { player: p, kind: 'city', vertex: payload.vertex });
+        this.upgradeSettlement(p, payload.vertex);
         this.addLog(`${pl.name} 用医学卡廉价升级了城市`);
         break;
       }

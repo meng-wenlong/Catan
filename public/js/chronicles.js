@@ -4,6 +4,40 @@ import {durationSeconds} from './cutin-timing.js';
 
 // 秒、分镜、推拉锚点、起止倍率、台词。宪法在两张反打之间反复切换。
 const cuts={
+  firstCity:[
+    [0,0,817,368,1.12,1.01,'「城门再宽些，能并排走两辆车。」'],
+    [2.35,1,725,707,1.15,1.02,'「那就用这副大铰链！」'],
+    [4,2,406,553,1.02,1.14,'「瞧，第一批橙子进城了！」'],
+    [6,3,807,316,1.22,1],
+  ],
+  inventor:[
+    [0,0,1057,475,1.03,1.1,'「咦，怎么又卡住了？」'],
+    [2,1,1490,287,1.24,1.3,'「哥，你又忘了上油吧？」'],
+    [4,2,642,493,1.02,1.09,'「……还真是。」'],
+    [6,3,844,376,1.09,1],
+  ],
+  wedding:[
+    [0,0,834,373,1.01,1.16,'「等我回来，我们就在这儿办婚礼。」'],
+    [2.75,1,928,361,1.17,1.03,'「你又要走了？」'],
+    [4.8,2,625,464,1.02,1.14,'「嗯。眼下，我得为卡坦而战。」'],
+    [7.3,3,1016,497,1.23,1,'「这次，换我等你。」'],
+  ],
+  metroLoss:[
+    [0,0,972,342,1.02,1.24,'卡坦王都 · 海防线崩溃'],
+    [1.48,1,818,287,1.23,1.06,'「陛下，抓到将军了！」'],
+    [3,2,1050,386,1.02,1.16,'「求您别杀我！」'],
+    [4.1,13,1235,283,1.01,1.19,'「都是她！都是将军干的！」'],
+    [5.6,3,1114,358,1.22,1.06],
+    [6.26,4,542,502,1.17,1.01],
+    [8.25,5,782,357,1.04,1.31,'「我守到最后……就换来这句话？」'],
+    [10.3,6,549,388,1.03,1.18],
+    [11.46,7,1294,304,1.26,1.09],
+    [12.5,8,712,393,1.02,1.13,'「这就是你拼命护着的人。」'],
+    [14.55,9,856,266,1.4,1.02],
+    [15.65,10,658,478,1.1,1.32],
+    [16.85,11,596,358,1.03,1.18,'子弹偏离了要害。'],
+    [18.6,12,604,332,1.09,1],
+  ],
   intrigue:[
     [0,0,782,396,1.02,1.22,'「他守着那条路，寸步不离。」'],
     [2,1,1102,455,1.07,1.23,'「那就让他自己走。」'],
@@ -21,6 +55,17 @@ const cuts={
     [2,1,818,504,1.21,1.02],
     [4,2,884,463,1.28,1.03,'「这一枚，就是我起家的本钱。」'],
     [6,3,833,487,1.12,1],
+  ],
+  commercialHarbor:[
+    [0,0,884,406,1.01,1.09,'「一袋麦子，换几匹布？」'],
+    [1.84,1,1150,403,1.12,1.01,'「一匹。老价钱。」'],
+    [3.32,2,973,344,1.02,1.18,'「对岸闹饥荒。要三匹，他们也肯给。」'],
+    [5.94,3,800,438,1.18,1.01],
+    [6.66,4,800,438,1.04,1.16],
+    [7.23,5,636,334,1.14,1.01,'「我饿了三天那回，你还记得吗？」'],
+    [9.42,6,884,291,1.01,1.12,'「先吃吧。明天再付。」'],
+    [11.04,1,914,302,1.39,1.44,'「他们也得有明天。」'],
+    [12.55,7,862,346,1.17,1],
   ],
   tradeMonopoly:[
     [0,0,659,393,1.16,1.02,'「全城的丝绸，都在我手里。」'],
@@ -78,6 +123,70 @@ const cuts={
 const {sin,cos,PI}=Math;
 const limit=x=>Math.max(0,Math.min(1,x));
 const pulse=(x,w)=>Math.exp(-((x/w)**2));
+
+const fallFrames=['fallA','fallB','fallC'].flatMap(prefix=>[0,1,2,3].map(i=>'chronicles/'+prefix+i));
+fallFrames.push('medicineFallen', 'chronicles/fallBlame'); // 12 接医学开场，13 主教指认将军
+export function chapterFrames(key){
+  if(key==='metroLoss')return fallFrames;
+  return Array.from(new Set(cuts[key].map(shot=>shot[1])),i=>'chronicles/'+key+i);
+}
+
+function seal(c,x,y,label,ink,scale){
+  if(!scale)return;
+  c.save();c.translate(x,y);c.scale(scale,scale);c.rotate(-.32*(1-scale));
+  c.shadowColor='#160d05aa';c.shadowBlur=18;
+  c.fillStyle=ink;c.strokeStyle='#ffdf97';c.lineWidth=5;
+  c.beginPath();c.arc(0,0,67,0,2*PI);c.fill();c.stroke();
+  c.shadowBlur=0;c.lineWidth=1.6;c.beginPath();c.arc(0,0,57,0,2*PI);c.stroke();
+  c.fillStyle='#fff1c4';c.textAlign='center';c.textBaseline='middle';c.font='bold 54px Georgia,serif';
+  c.fillText(label,0,3,97);c.restore();
+}
+
+// 交换数字沿桌上星仪的两颗行星运动。
+function orrery(c,dt,ev){
+  const a=PI*limit((dt-.36)/1.12);
+  const size=.67*limit(Math.min(dt,2-dt)*4);
+  for(const s of [-1,1]){
+    seal(c,606+s*152*cos(a),384+s*(78*sin(a)+26*cos(a)),s<0?ev.n1??5:ev.n2??9,s<0?'#1b547a':'#9b3733',size);
+  }
+}
+
+// 金币和面包同位切换，雨纹跨过剪切点，保留同一片水面的错觉。
+function harborLight(c,i,t,glow){
+  if(i===3||i===4){
+    c.save();
+    c.lineWidth=2;
+    for(const [x,y,phase] of [[172,583,.14],[1340,188,.51],[1435,742,.28],[328,217,.86]]){
+      const p=(t*1.18+phase)%1;
+      c.strokeStyle='rgba(255,228,181,'+(.57*(1-p))+')';
+      c.beginPath();c.ellipse(x,y,119*p,42*p,0,0,2*PI);c.stroke();
+    }
+    c.restore();
+  }
+  if(i===6)glow(c,1134,200,318,'#ffdf9e',.32+.17*sin(t*4));
+  if(i===0||i===7){
+    const x=i===0?887:942;
+    c.save();c.fillStyle='#fff6c6';
+    for(let j=0;j<46;j++){
+      const y=430+(j*71)%290;
+      c.globalAlpha=.74*Math.max(0,sin(j*31+5*t))**4;
+      c.fillRect(x+(j*41)%106-53+8*sin(t*3+j),y,4+j%17,2);
+    }
+    c.restore();
+  }
+}
+
+function sparks(c,x,y,t,glow){
+  if(t<0||t>.8)return;
+  glow(c,x,y,388,'#ffb23b',Math.exp(-9*t));
+  c.save();c.globalAlpha=1-t/.8;c.strokeStyle='#ffd38a';
+  for(let j=1;j<=64;j++){
+    const vx=cos(j*7)*(275+j*13),vy=-Math.abs(sin(j*17))*(195+j*11);
+    const u=x+vx*t,v=y+vy*t+532*t*t;
+    c.lineWidth=1+j%3;c.beginPath();c.moveTo(u,v);c.lineTo(u-vx*.024,v-(vy+1064*t)*.024);c.stroke();
+  }
+  c.restore();
+}
 
 function drift(c,key,t){
   const paper=key==='printer'||key==='constitution';
@@ -211,12 +320,41 @@ export function drawChapter(c,images,key,t,glow,dialogue,ev,sprite){
   const [start,i,x,y,a,b,line='']=shots[n];
   const dt=t-start,d=(shots[n+1]?.[0]??end)-start;
   const p=limit(dt/d),zoom=a+(b-a)*(.45*p+.55*(1-(1-p)**3));
-  const kick=key==='snooze'&&i===2?Math.exp(-dt*7):0;
+  const impact=key==='metroLoss'&&[3,7,10].includes(i);
+  const kick=impact ? .54*Math.exp(-dt*8):key==='snooze'&&i===2?Math.exp(-dt*7):0;
   const surge=key==='storm'?7*sin(t*4):0;
   c.save();
   c.translate(x*(1-zoom)+kick*43*cos(t*86),y*(1-zoom)+kick*23*sin(t*113)+surge);
   c.scale(zoom,zoom);
-  c.drawImage(images['chronicles/'+key+i],0,0,1600,900);
+  const frame=key==='metroLoss'?fallFrames[i]:'chronicles/'+key+i;
+  c.drawImage(images[frame],0,0,1600,900);
+  if(key==='commercialHarbor')harborLight(c,i,t,glow);
+  if(key==='firstCity'){
+    if(i===1)sparks(c,724,690,dt,glow);
+    if(i===3){
+      for(const [j,x] of [552,652,795,933,1094,1220,1350,1480].entries()){
+        glow(c,x,509-j*28,105,'#ffbb4e',.34*limit(dt*3-j*.42));
+      }
+    }
+  }
+  if(key==='inventor'&&i===2){
+    glint(c,840,600,51,pulse(dt-.32,.12),glow);
+    orrery(c,dt,ev);
+  }
+  if(key==='wedding'){
+    if(i===0)glint(c,853,361,97,pulse(dt-1.69,.18),glow);
+    if(i===1)glint(c,840,534,115,pulse(dt-.47,.25),glow);
+    if(i===2)glint(c,549,540,78,pulse(dt-1.26,.18),glow);
+  }
+  if(key==='metroLoss'){
+    if(i===3||i===7){
+      glow(c,i===3?1114:1304,i===3?314:279,960,'#ffdda4',Math.exp(-dt*8));
+      if(i===7)sparks(c,1304,279,dt,glow);
+    }
+    if(i===11||i===12){
+      c.fillStyle='rgba(4,7,16,'+pulse(t-18.6,.19)+')';c.fillRect(0,0,1600,900);
+    }
+  }
   arcLight(c,key,i,dt,glow);
   if(key==='snooze')wakeUp(c,i,dt,glow);
   if(key==='storm')squall(c,t,i,glow);
@@ -233,7 +371,10 @@ export function drawChapter(c,images,key,t,glow,dialogue,ev,sprite){
   }
   if(key==='constitution')intertitle(c,t);
   if(dialogue.textContent!==line)dialogue.textContent=line;
-  const lineEnd=key==='constitution'?d-.25:key==='printer'&&i===3?1.84:d;
+  let lineEnd=d;
+  if(key==='constitution')lineEnd-=.25;
+  if(key==='printer'&&i===3)lineEnd=1.84;
+  if(key==='wedding')lineEnd=Math.min(d,end-start-2);
   dialogue.style.opacity=line?limit(Math.min(dt,lineEnd-dt)/.12):0;
   const fade=limit((t-end+.33)/.33);
   if(fade){c.fillStyle='rgba(5,8,16,'+fade+')';c.fillRect(0,0,1600,900)}

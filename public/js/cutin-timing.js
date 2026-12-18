@@ -19,9 +19,16 @@ export function roadAwardScene(ev){
 }
 export const isRoadFilm=key=>key==='longestRoad'||key==='roadLost';
 const chapters={
+  firstCity:8,inventor:8,wedding:11,metroLoss:20,
   legion:8,storm:8,triumph:8,snooze:5,printer:9,constitution:13,
-  intrigue:8,spy:7,diplomat:8,merchant:8,tradeMonopoly:8,masterMerchant:8,
+  intrigue:8,spy:7,diplomat:8,merchant:8,commercialHarbor:14,tradeMonopoly:8,masterMerchant:8,
 };
+// 同一章节的画面和配乐共用版本号，避免浏览器在一天内复用旧素材。
+export function chapterAsset(file){
+  if(file==='fallA2.webp')return '/assets/chronicles/fallA2.webp?v=plea1';
+  const version=/^(firstCity|inventor)\d*\./.test(file)?'?v=daylight1':'';
+  return '/assets/chronicles/'+file+version;
+}
 export const isChapter=key=>Object.hasOwn(chapters,key);
 export const hasScore=key=>isMetro(key)||isRoadFilm(key)||isChapter(key);
 export const durationSeconds=key=>isChapter(key)?chapters[key]:key==='longestRoad'?18:isMetro(key)?9:(key==='roadLost'||isStory(key))?7:4.2;
