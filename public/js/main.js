@@ -9,14 +9,15 @@ import {
 import { initSfx, sfx } from './sfx.js';
 import { initSound, duckBgm } from './sound.js';
 import { isStory, durationSeconds, roadAwardScene, isChapter } from './cutin-timing.js';
-import { spotlight, clearSpotlight, dismissRollReminder } from './spotlight.js';
+import { spotlight, clearSpotlight, dismissRollReminder, spotlightBusy } from './spotlight.js';
 import { ic, opt } from './icons.js';
 import { playOpening as runOpening, stopOpening } from './opening.js';
 import { startConfetti, stopConfetti } from './confetti.js';
 import { playSevenRobber, stopSevenRobber, playChaseCinematic } from './stage3d.js';
 import { loadThree } from './three-figures.js';
 import { expectBoardEvents, playKnightMoveBoard, playChaseBoard, playRobberFlee, isRobberFlee } from './board3d.js';
-import { playCardScene, hasCardScene } from './card-scenes.js';
+import { playCardScene, hasCardScene, cardSceneBusy } from './card-scenes.js';
+import { warmCutins, stopWarm } from './cutin-warm.js';
 
 initSfx();
 initSound();
@@ -706,6 +707,7 @@ socket.on('state', (state) => {
   // 发明家换数字不再重建棋盘：playEvents 里的 inventor 事件播放令牌互飞动画
   show('screen-game');
   updateSpectatorUI();
+  warmUpcomingCutins();
 
   // 本批新事件里若有掷骰：先单独播放骰子动画，随后所有结算推迟到动画结束
   const diceEvent = state.events.find((e) => e.type === 'dice' && e.seq > lastSeq);
@@ -716,9 +718,11 @@ socket.on('state', (state) => {
     // 炼金术士：先演完定骰子的小剧场，骰子再翻滚（掷骰排进时间线，结算冻结到骰子落定）
     const alch = hasCardScene('alchemist') && state.events.some((e) => e.type === 'playProgress' && e.card === 'alchemist'
       && e.seq > lastSeq && e.seq < diceEvent.seq);
+    // 过场还在播（或已登记待播）时，骰子同样排到它后面：否则整段翻滚都藏在遮罩底下，看不到点数
+    const behindScene = alch || spotlightBusy() || cardSceneBusy() || sceneHolding();
     playEvents(diceEvent.seq - 1);
     lastSeq = diceEvent.seq;
-    if (alch) {
+    if (behindScene) {
       holdUntil = Date.now() + 20000; // 兜底：时间线卡住也最多冻结 20 秒
       const d = diceEvent;
       animStep((done) => {
@@ -943,6 +947,8 @@ socket.on('returnToLobby', () => {
     $(m).classList.add('hidden');
   }
   clearSpotlight();
+  stopWarm();
+  warmAllAt = 0;
   stopOpening();
   cancelProgAction();
   $('aqueduct-btns').innerHTML = '';
@@ -3105,9 +3111,11 @@ let sceneHoldAt = 0;
 let lastSceneSeq = 0;
 // 每次打牌保留对应的棋盘快照，后续推送不能在过场期间抢先移动棋子。
 const progressBoards = new Map();
+// 军阀促成本局首次激活：入伍章节直接当这张牌的过场，紧随其后的 legion 事件不再单独演
+let mergedLegionSeq = 0;
 function resetCardScenes() {
   progressBoards.clear();
-  sceneHold = lastSceneSeq = 0;
+  sceneHold = lastSceneSeq = mergedLegionSeq = 0;
 }
 function registerCardScenes() {
   const seen = Math.max(lastSeq, lastSceneSeq);
@@ -3147,7 +3155,9 @@ function cardSceneSpec(ev) {
   };
 }
 // 3D 演出开场只亮卡名，规则说明不铺开（剧情本身就在演；想细看可悬停手牌放大卡面）
-function startCardScene(ev) {
+// chapter：用一段剧情章节代替这张牌自己的过场（spotlight 项，见 chapterItem）
+function startCardScene(ev, chapter = null) {
+  if (chapter) return new Promise((resolve) => spotlight({ ...chapter, ev, onDone: resolve }));
   const spec = cardSceneSpec(ev);
   if (ev.type === 'playDev') return playCardScene({ ...spec, desc: '' });
   // 调试演示和实战共用同一入口，跳过或播完后才继续骰子与玩家选择。
@@ -3173,10 +3183,10 @@ async function showProgressBoard(ev) {
   }
 }
 
-function stepCardScene(ev) {
+function stepCardScene(ev, chapter = null) {
   animStep((done) => {
     const finish = () => { releaseSceneHold(); done(); };
-    const p = startCardScene(ev);
+    const p = startCardScene(ev, chapter);
     if (p) {
       p.then(() => {
         if (ev.type === 'playProgress') return showProgressBoard(ev);
@@ -3188,6 +3198,22 @@ function stepCardScene(ev) {
     const spec = cardSceneSpec(ev);
     spotlight({ kind: 'card', title: spec.title, img: spec.img, name: spec.name, desc: spec.desc, accent: spec.accent, dur: 3600, onShow: () => sfx.card(), onDone: finish });
   });
+}
+
+// 过场素材预取（cutin-warm.js）：手里的进步卡随时插队；其余按大致出场顺序，
+// 等开场演出放完（它自己要拉 14 MB 视频）、对局稳定几秒后再在后台慢慢取
+const WARM_BASE = ['snooze', 'firstCity', 'longestRoad', 'roadLost'];
+const WARM_CK = ['storm', 'legion', 'pillage', 'metro-science', 'metro-trade', 'metro-politics', 'triumph', 'metroLoss'];
+let warmAllAt = 0;
+function warmUpcomingCutins() {
+  if (!S) return;
+  if (S.mode === 'ck' && S.you.progressCards?.length) warmCutins(S.you.progressCards.map((c) => c.type), { front: true });
+  if (warmAllAt || document.getElementById('opening')) return;
+  warmAllAt = Date.now();
+  setTimeout(() => {
+    if (!S || !warmAllAt) return;
+    warmCutins(S.mode === 'ck' ? [...WARM_BASE, ...WARM_CK, ...Object.keys(PROG_META)] : WARM_BASE);
+  }, 5000);
 }
 
 // 开场演出（opening.js）：潮起之时 → 烫金标题 → 玩家按摆放顺序登场 → 界面滑入，随后横幅点名先手。
@@ -3205,6 +3231,7 @@ function playOpening() {
     onDone: () => {
       boardEl.classList.remove('board-intro');
       done();
+      warmUpcomingCutins();
     },
   }));
   animStep((done) => {
@@ -3451,6 +3478,7 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         break;
       // ---- 城市与骑士 ----
       case 'legion':
+        if (ev.seq === mergedLegionSeq) break; // 已并进军阀的过场
         stepSpotlight(chapterItem('legion', `${S.players[ev.player].name} 首次激活骑士`, '#eaa548'));
         break;
       case 'ship':
@@ -3494,9 +3522,15 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         break;
       }
       case 'progressVP':
-      case 'playProgress':
-        stepCardScene(ev);
+      case 'playProgress': {
+        const legion = ev.card === 'warlord'
+          && S.events.find((e) => e.type === 'legion' && e.seq === ev.seq + 1 && e.player === ev.player);
+        if (legion) mergedLegionSeq = legion.seq;
+        stepCardScene(ev, legion
+          ? chapterItem('legion', `${S.players[ev.player].name} 打出军阀 · 首次激活骑士`, '#eaa548')
+          : null);
         break;
+      }
       default:
         break;
     }

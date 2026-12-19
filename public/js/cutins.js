@@ -371,22 +371,31 @@ export function stopCutin(detach=true){
   generation++;
   if(detach)stage.remove();
 }
-export async function prepareCutin(host,key,ev={}){
+const fullSceneOf=key=>isChapter(key)||isRoadFilm(key)||key==='irrigation'||key==='crane'||isMetro(key);
+const monopolyRes=(key,res)=>{
+  const allowed=key==='tradeMonopoly'?commodities:resources;
+  return allowed.includes(res)?res:key==='tradeMonopoly'?'coin':'wood';
+};
+// 一幕过场要用的全部图层名（cutinUrl 换成地址）。未知 key 返回空表；垄断类按 res 取对应图标。
+export function cutinFiles(key,res){
   const id=scenes.findIndex(([name])=>name===key);
-  if(id<0)throw new Error('Unknown cut-in '+key);
-  const current=++generation;
-  const fullScene=isChapter(key)||isRoadFilm(key)||key==='irrigation'||key==='crane'||isMetro(key);
+  if(id<0)return [];
   const files=key==='spy'?['spyLetter','spyBow','spyKnight','spy']
     :isChapter(key)?chapterFrames(key)
     :isRoadFilm(key)?roadFrames[key]:isMetro(key)?[0,1,2,3].map(i=>key+i):key==='pillage'
     ? ['siegeCity','siegeGate','siegeCaptain','siegeFlag']
-    : [...(fullScene?[]:[key]),scenes[id][1],...(props[key]||[])];
-  if(key==='resourceMonopoly'||key==='tradeMonopoly'){
-    const allowed=key==='tradeMonopoly'?commodities:resources;
-    const res=allowed.includes(ev.res)?ev.res:key==='tradeMonopoly'?'coin':'wood';
-    files.push('icon-'+res);
-    ev={...ev,res};
-  }
+    : [...(fullSceneOf(key)?[]:[key]),scenes[id][1],...(props[key]||[])];
+  if(key==='resourceMonopoly'||key==='tradeMonopoly')files.push('icon-'+monopolyRes(key,res));
+  return files;
+}
+export const cutinUrl=source;
+export async function prepareCutin(host,key,ev={}){
+  const id=scenes.findIndex(([name])=>name===key);
+  if(id<0)throw new Error('Unknown cut-in '+key);
+  const current=++generation;
+  const fullScene=fullSceneOf(key);
+  const files=cutinFiles(key,ev.res);
+  if(key==='resourceMonopoly'||key==='tradeMonopoly')ev={...ev,res:monopolyRes(key,ev.res)};
   const loaded=await Promise.all(files.map(name=>{
     if(images[name])return images[name];
     if(!pending.has(name))pending.set(name,load(name).finally(()=>pending.delete(name)));

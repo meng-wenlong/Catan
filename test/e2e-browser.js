@@ -253,7 +253,7 @@ async function checkCutins() {
   await page.goto(url + '/cutins.html');
   const tabs = page.locator('nav button');
   await page.waitForSelector('.pa-frame');
-  assert.equal(await tabs.count(), 26);
+  assert.equal(await tabs.count(), 37);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.deepEqual(await page.locator('.pa-frame').boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
   await page.emulateMedia({ reducedMotion: 'no-preference' });

@@ -3,10 +3,13 @@ import {getSfxVolume} from './sfx.js';
 import {duckBgm} from './sound.js';
 
 // 作为事件音乐沿用胜利演出的音量规则，不要求玩家开启循环 BGM。
-export function cutinScore(key){
+export function scoreUrl(key){
   const roadTrack={longestRoad:'ambush',roadLost:'bridge'}[key];
-  const audio=new Audio(isChapter(key)?chapterAsset(key+'.mp3'):roadTrack ? '/assets/longest-road/'+roadTrack+'.mp3'
-    : '/assets/metropolis/'+key.slice(6)+'.mp3');
+  return isChapter(key)?chapterAsset(key+'.mp3'):roadTrack ? '/assets/longest-road/'+roadTrack+'.mp3'
+    : '/assets/metropolis/'+key.slice(6)+'.mp3';
+}
+export function cutinScore(key){
+  const audio=new Audio(scoreUrl(key));
   audio.volume=.68*getSfxVolume();
   let ducked=false;
   return {

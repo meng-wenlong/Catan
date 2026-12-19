@@ -1,5 +1,6 @@
 import { ic, opt } from './icons.js';
 import { playProgressArt } from './progressArt.js';
+import { guardClicks } from './click-guard.js';
 // 中央舞台：Master Duel 式的关键事件全屏演出队列。
 // 打出进步卡 / 野蛮人来袭 / 大都会等「关键时刻」依次在屏幕中央放大播放，
 // 给玩家留出思绪缓冲；点击任意处跳过当前一幕。队列串行，信息不会同时涌出。
@@ -32,6 +33,9 @@ export function clearSpotlight() {
   queue = [];
   if (skipFn) skipFn();
 }
+
+// 有一幕正在播或还在排队
+export const spotlightBusy = () => playing;
 
 export function dismissRollReminder() {
   if (stage?.classList.contains('sp-reminder')) skipFn?.();
@@ -133,6 +137,7 @@ function show(item) {
     setTimeout(() => {
       st.className = '';
       st.innerHTML = '';
+      guardClicks();
       if (progress) item.onDone?.();
       next();
     }, 280);

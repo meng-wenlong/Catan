@@ -8,6 +8,7 @@ import {
 import { buildMerchant } from './merchant.js';
 import { buildCaptain } from './captain.js';
 import { sfx } from './sfx.js';
+import { guardClicks } from './click-guard.js';
 
 const TILT = 0.5; // 静帧用棋盘同款俯视角
 const S = {
@@ -292,6 +293,7 @@ export function playChaseCinematic({ level, color, name }) {
       C.el.classList.add('out');
       setTimeout(() => {
         C.el.classList.add('hidden');
+        guardClicks();
         if (S.mode === 'chase') stopLoop();
         resolve();
       }, 280);

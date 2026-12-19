@@ -7,6 +7,7 @@ import {
 } from './three-figures.js';
 import * as K from './scene-kit.js';
 import { sfx } from './sfx.js';
+import { guardClicks } from './click-guard.js';
 import { SCENES, V3, RES5, arc, walk, floorDisc, hexPos } from './scene-registry.js';
 import './scenes-trade.js';
 import './scenes-politics.js';
@@ -19,6 +20,8 @@ const FOV = 32;
 const H = { ready: false, renderer: null, canvas: null, el: null, cam: null, scene: null, raf: 0, finish: null };
 
 export const hasCardScene = (card) => !!SCENES[card];
+// 3D 卡牌演出正在屏幕上
+export const cardSceneBusy = () => !!H.finish;
 
 // 实体网格投射/接收阴影；精灵、自发光/半透明特效、标了 noShadow 的不参与。每帧调用，只处理新出现的网格
 function castShadows(root) {
@@ -177,6 +180,7 @@ export function playCardScene(spec) {
       el.classList.add('out');
       const cleanup = () => {
         el.className = 'hidden';
+        guardClicks();
         fx.clear();
         scene.traverse((o) => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); });
         H.renderer.renderLists.dispose();

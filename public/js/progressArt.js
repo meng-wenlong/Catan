@@ -1,6 +1,7 @@
 import {durationSeconds,isStory,isRoadFilm,isChapter,hasScore,soundCues} from './cutin-timing.js';
 import {cutinScore} from './cutin-score.js';
 import { sfx } from './sfx.js';
+import { yieldWarm } from './cutin-warm.js';
 // 打出进步卡直接进入过场，加载期间只显示标题和说明。图片失败、后台切换、快速跳过都不阻塞对局队列。
 export function playProgressArt(stage,item,restartTimer) {
   let raf=0, stopped=false;
@@ -13,7 +14,9 @@ export function playProgressArt(stage,item,restartTimer) {
   import('./cutins.js').then(async ({prepareCutin,stopCutin})=>{
     if(stopped)return;
     cancel=()=>stopCutin(false);
-    const draw=await prepareCutin(stage.querySelector('.sp-cardbox'),item.progressCard,item.ev);
+    const ready=prepareCutin(stage.querySelector('.sp-cardbox'),item.progressCard,item.ev);
+    yieldWarm(ready); // 这幕的图先下，后台预取让路
+    const draw=await ready;
     if(!draw || stopped)return;
     const remaining=waitForArt ? item.dur : Math.max(1,item.dur-(performance.now()-start));
     if(waitForArt)restartTimer(reduced?3200:remaining);
