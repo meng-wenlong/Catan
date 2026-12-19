@@ -25,6 +25,7 @@ const chapters={
 };
 // 同一章节的画面和配乐共用版本号，避免浏览器在一天内复用旧素材。
 export function chapterAsset(file){
+  if(file==='fallB3.webp'||file==='fallC1.webp')return '/assets/chronicles/'+file+'?v=arms1';
   if(file==='fallA2.webp')return '/assets/chronicles/fallA2.webp?v=plea1';
   const version=/^(firstCity|inventor)\d*\./.test(file)?'?v=daylight1':'';
   return '/assets/chronicles/'+file+version;
