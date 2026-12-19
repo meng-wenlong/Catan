@@ -30,8 +30,9 @@ export function spotlight(item) {
 
 // 清空未播的演出（回到大厅/换局时调用，避免上一局的画面串场）
 export function clearSpotlight() {
-  queue = [];
-  if (skipFn) skipFn();
+  const pending = queue.splice(0);
+  skipFn?.();
+  for (const item of pending) item.onDone?.();
 }
 
 // 有一幕正在播或还在排队
@@ -45,7 +46,16 @@ function next() {
   const item = queue.shift();
   if (!item) { playing = false; return; }
   playing = true;
-  show(item);
+  try {
+    show(item);
+  } catch (err) {
+    console.warn('过场播放失败', err);
+    if (skipFn) skipFn();
+    else {
+      if (stage) stage.className = '';
+      try { item.onDone?.(); } finally { next(); }
+    }
+  }
 }
 
 const esc = (s) => {
@@ -121,27 +131,25 @@ function show(item) {
   // 强制回流后再加 show，保证入场动画每次都播
   void st.offsetWidth;
   st.classList.add('show');
-  item.onShow?.();
 
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
     clearTimeout(timer);
-    stopArt?.();
+    try { stopArt?.(); } catch (err) { console.warn('过场清理失败', err); }
     skipFn = null;
     st.classList.remove('show');
     st.classList.add('hide');
-    // 进步卡淡出后才能交还棋盘，避免遮住动作开头。
-    if (!progress) item.onDone?.();
+    // 所有遮罩完全退出后才交还棋盘。
     setTimeout(() => {
       st.className = '';
       st.innerHTML = '';
       guardClicks();
-      if (progress) item.onDone?.();
-      next();
+      try { item.onDone?.(); } finally { next(); }
     }, 280);
   };
   skipFn = finish;
   restartTimer(item.dur || 3200);
+  item.onShow?.();
 }

@@ -4,7 +4,7 @@ import {
   showVertexSpots, showEdgeSpots, showRobberSpots, showHexSpots,
   zoomAt, resetZoom, highlightProducingHexes, hexPixelPosition, vertexPixelPosition,
   updateBarbarianTrack, updateProgressDecks, deckPixelPosition, swapNumberTokens,
-  attachCardInspect, expectRaids, showRaid,
+  attachCardInspect, expectRaids, showRaid, advanceShip,
 } from './render.js';
 import { initSfx, sfx } from './sfx.js';
 import { initSound, duckBgm } from './sound.js';
@@ -214,6 +214,7 @@ function exitSpectate(msg) {
   myRoomCode = null;
   lastSeq = 0;
   lastBoardSeq = 0;
+  resetTimeline();
   resetCardScenes();
   lastLogSeq = 0;
   pendingSelf = {};
@@ -905,6 +906,7 @@ socket.on('returnToLobby', () => {
   boardReady = false;   // 下一局需重新 initBoard
   lastSeq = 0;
   lastBoardSeq = 0;
+  resetTimeline();
   resetCardScenes();
   lastPendingSeq = 0;
   lastLogSeq = 0;
@@ -927,7 +929,6 @@ socket.on('returnToLobby', () => {
   pendingProgSelf = 0;
   pendingProg = {};
   clearTimeout(pendingFlushTimer);
-  animSteps.length = 0; // 未播完的动画步骤全部作废（须在 clearSpotlight 之前：跳过回调会推进时间线）
   lastFlightEnd = 0;
   // 还在空中的飞牌直接清场（连同其动画，避免 onfinish 迟到再结算已重置的对局）
   for (const el of document.querySelectorAll('.fly-rescard, .fly-stealcard, .fly-progcard, .fly-discard')) {
@@ -946,7 +947,6 @@ socket.on('returnToLobby', () => {
     'modal-alchemist', 'modal-pick', 'modal-knightmenu', 'modal-improve', 'modal-settings']) {
     $(m).classList.add('hidden');
   }
-  clearSpotlight();
   stopWarm();
   warmAllAt = 0;
   stopOpening();
@@ -3035,6 +3035,13 @@ function stopDiceAnim() {
 // 相邻的产出飞牌仍按 GAIN_STAGGER_MS 错开重叠，但不会抢到演出前面。
 const animSteps = [];
 let animRunning = false;
+let timelineId = 0;
+function resetTimeline() {
+  timelineId++;
+  animSteps.length = 0;
+  animRunning = false;
+  clearSpotlight();
+}
 let lastFlightEnd = 0; // 最后一张资源飞牌的落地时刻（绝对时间戳）：进步卡发放安排在这之后
 function animStep(fn) { // fn(done)：步骤完成时调用 done() 推进下一步
   animSteps.push(fn);
@@ -3044,9 +3051,10 @@ function runAnimSteps() {
   const fn = animSteps.shift();
   if (!fn) { animRunning = false; return; }
   animRunning = true;
+  const id = timelineId;
   let called = false;
   fn(() => {
-    if (called) return;
+    if (called || id !== timelineId) return;
     called = true;
     runAnimSteps();
   });
@@ -3077,16 +3085,17 @@ socket.on('rollReminder', ({ count, player }) => {
 
 function stepRaidScene(ev) {
   animStep(async done => {
-    let cutin;
     try {
+      const id = timelineId;
       if (ev.type === 'barbarian') sfx.barbarian(ev.win);
       await showRaid(ev, () => {
+        if (id !== timelineId) return;
         if (ev.type !== 'pillage') {
           toast(`${ev.win ? '海盗被击退' : '海盗登陆'} · 兵力 ${ev.strength} · 防御 ${ev.defense}`);
           return;
         }
-        // 海盗抵达城市时切入原过场，回船与过场同时进行。
-        cutin = new Promise(resolve => spotlight({
+        // 海盗抵达城市时切入原过场；过场演完，棋盘上海盗才回船、船沿航线驶回。
+        return new Promise(resolve => spotlight({
           kind: 'card', progressCard: 'pillage', ev, dur: 4200,
           img: '/assets/opt/piece-city-white.webp', accent: '#eb9864',
           title: `${S.players[ev.player].name} 的城市被摧毁`,
@@ -3094,7 +3103,6 @@ function stepRaidScene(ev) {
           onShow: () => sfx.siegeRumble(), onDone: resolve,
         }));
       });
-      await cutin;
     } catch (err) {
       console.warn('海盗登陆显示失败', err);
     } finally {
@@ -3185,11 +3193,12 @@ async function showProgressBoard(ev) {
 
 function stepCardScene(ev, chapter = null) {
   animStep((done) => {
-    const finish = () => { releaseSceneHold(); done(); };
+    const id = timelineId;
+    const finish = () => { if (id === timelineId) releaseSceneHold(); done(); };
     const p = startCardScene(ev, chapter);
     if (p) {
       p.then(() => {
-        if (ev.type === 'playProgress') return showProgressBoard(ev);
+        if (id === timelineId && ev.type === 'playProgress') return showProgressBoard(ev);
       })
         .catch(err => console.warn('卡牌演出失败', err)).finally(finish);
       return;
@@ -3481,16 +3490,20 @@ function playEvents(upTo = Infinity) { // upTo：只播放该 seq 及之前的�
         if (ev.seq === mergedLegionSeq) break; // 已并进军阀的过场
         stepSpotlight(chapterItem('legion', `${S.players[ev.player].name} 首次激活骑士`, '#eaa548'));
         break;
-      case 'ship':
-        if (ev.pos === S.ck.barbarians.track - 1) {
-          stepSpotlight(chapterItem('storm', '海盗距离登陆仅剩一格', '#d75049'));
-          break;
-        }
-        animStep((done) => {
-          sfx.ship();
-          setTimeout(done, 500); // 同批的来袭结算（barbarian）让号角先响完
+      case 'ship': {
+        const near = ev.pos === S.ck.barbarians.track - 1;
+        animStep(async done => {
+          try {
+            sfx.ship();
+            await advanceShip(ev);
+            if (near) await new Promise(resolve => setTimeout(resolve, 350));
+          } finally {
+            done();
+          }
         });
+        if (near) stepSpotlight(chapterItem('storm', '海盗距离登陆仅剩一格', '#d75049'));
         break;
+      }
       case 'barbarian':
         stepRaidScene(ev);
         break;

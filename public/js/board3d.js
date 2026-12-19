@@ -41,7 +41,9 @@ export function attachBoard3D({ svg, board, robberEl, knightsLayer, getView, get
   Object.assign(B, { svg, board, robberEl, knightsLayer, getView, getState });
   B.firstSync = true;
   B.defenders.clear();
+  B.ship?.turnDone?.();
   B.ship = null;
+  if (B.vessel) B.vessel.heading = .26;
   B.ashore = false;
   if (B.pirate) {
     B.pirate.token++;
@@ -537,7 +539,23 @@ function stepShip(now) {
   v.root.visible = v.shadow.visible = true;
   v.root.position.set(point.x, -point.y + .016*Math.sin(2*t), point.y*Z_PER_Y);
   v.root.scale.setScalar(v.scale);
-  v.yaw.rotation.y = .26;
+  // 用船的实际位移估计航线切向。船首沿局部 +X，俯视投影把纵向缩短了 sin(TILT)。
+  if (ship.back && ship.lastPoint) {
+    const dx = point.x - ship.lastPoint.x, dy = point.y - ship.lastPoint.y;
+    if (dy > .0001) ship.course = Math.atan2(-dy / Math.sin(TILT), dx);
+  }
+  ship.lastPoint = point;
+  const want = ship.back ? (ship.course ?? .26) : .26;
+  const dt = Math.min(.05, (now - (v.lastNow ?? now)) / 1000);
+  v.lastNow = now;
+  v.heading ??= want;
+  const delta = angleTo(v.heading, want, 1) - v.heading;
+  v.heading = reduced || Math.abs(delta) < .003 ? want : v.heading + delta * (1 - Math.exp(-10 * dt));
+  if (v.heading === want && ship.turnDone) {
+    ship.turnDone();
+    ship.turnDone = null;
+  }
+  v.yaw.rotation.y = v.heading;
   v.lean.rotation.z = .047*Math.sin(2*t);
   v.lean.rotation.x = .045*Math.sin(1.6*t);
   v.shadow.position.set(point.x, -point.y-.04, 0);
@@ -549,12 +567,27 @@ function stepShip(now) {
     const captain = B.pirate ??= createRobber(true);
     captain.g = { x: v.deck.x, y: -v.deck.y };
   }
-  return ship.moving;
+  return ship.moving || v.heading !== want;
+}
+
+// 回航时船头掉转（stepShip 里平滑转过去），到港后转回
+export function setShipHeading(back) {
+  if (!B.ship) return;
+  B.ship.back = back;
+  B.ship.course = null;
+  kick();
+  if (!back && B.renderer && B.size?.w && !document.hidden && !reduced) {
+    return new Promise(resolve => { B.ship.turnDone = resolve; });
+  }
 }
 
 export function syncPirateShip(el, point) {
   if (el && B.ship?.el === el && point.x === B.ship.point.x && point.y === B.ship.point.y) return;
-  B.ship = el ? { el, point, moving: true } : null;
+  if (B.ship?.el !== el) {
+    B.ship?.turnDone?.();
+    B.ship = el ? { el } : null;
+  }
+  if (el) Object.assign(B.ship, { point, moving: true });
   if (!el && B.pirate) B.pirate.g = null;
   kick();
 }
@@ -579,7 +612,9 @@ export async function playBoardRaid(ev, ship, waiting, impact) {
   const target = pillage ? vertexGround(ev.vertex) : defender?.g;
   // 留出棋子底座的间距，避免压住城市或骑士。
   const beside = target && { x: target.x + (target.x > shore.x ? -.48 : .48), y: target.y + .16 };
-  let timer;
+  // 兜底计时分段：等毁城过场时停表（过场自己会收场），之后重新起表
+  let timer, bail;
+  const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => bail?.(), ms); };
   const run = async () => {
     if (!pillage || !B.ashore) {
       B.ashore = true;
@@ -620,7 +655,10 @@ export async function playBoardRaid(ev, ship, waiting, impact) {
       shockRing(target, ev.win ? '#95eaff' : '#ff9a50');
       if (pillage) dustRing(target, 16, .48, 1.4);
     }
-    impact();
+    clearTimeout(timer);
+    await impact(); // 毁城过场演完前海盗留在废墟旁，玩家回到棋盘时才看着它收手
+    if (!valid()) return;
+    arm(3000);
     if (waiting()) {
       // 同批有多个目标时直接前往下一座城，只有等玩家选择时才退回岸边。
       if (pillage && B.getState()?.turn.state === 'barbarianLoss') await robberHop(pirate, shore, { dur: 560, H: .36 });
@@ -632,7 +670,7 @@ export async function playBoardRaid(ev, ship, waiting, impact) {
   // 隐藏标签页会暂停 rAF，不能因此卡住结算队列。
   try {
     await Promise.race([run(), new Promise(resolve => {
-      timer = setTimeout(() => {
+      bail = () => {
         if (valid()) {
           pirate.token++;
           pirate.action?.resolve();
@@ -641,7 +679,8 @@ export async function playBoardRaid(ev, ship, waiting, impact) {
           pirate.g = null;
         }
         resolve();
-      }, 4500);
+      };
+      arm(4500);
     })]);
   } finally {
     clearTimeout(timer);

@@ -1,7 +1,7 @@
 // SVG 棋盘渲染：地形、数字、港口、棋子、强盗、可点击热点
 import {
   syncBoardMerchant, syncPirateShip, playBoardRaid, attachBoard3D, moveBoardRobber, boardRobberIntro, finishBoardRobberIntro,
-  boardViewChanged, syncBoardKnights, setKnightSelection,
+  boardViewChanged, syncBoardKnights, setKnightSelection, setShipHeading,
 } from './board3d.js';
 import { merchantSnapshot, robberSnapshot, pirateSnapshot, knightSnapshot } from './stage3d.js';
 
@@ -250,6 +250,8 @@ export function initBoard(svgElement, boardData, ck = false) {
   roadEls.clear();
   buildingEls.clear();
   raids.clear();
+  pendingShips.clear();
+  barbInfo = null;
   tokenEls.clear();
   knightEls.clear();
   lastPiecesArgs = lastCKArgs = null;
@@ -836,41 +838,102 @@ export function updateRobber(hexId) {
 
 // 服务器已结算，但船应先靠岸，城市也要等海盗抵达后再换成村庄或移除。
 const raids = new Map();
+// 先登记再渲染。冻结掷骰或播放过场时，后续推送只能更新逻辑位置。
+const pendingShips = new Map();
 export function expectRaids(events) {
   for (const ev of events) {
+    if (ev.type === 'ship') pendingShips.set(ev.seq, ev);
     if (ev.type === 'barbarian' || ev.type === 'pillage') raids.set(ev.seq, ev);
   }
 }
 
+export async function advanceShip(ev) {
+  pendingShips.delete(ev.seq);
+  if (!barbEls) return;
+  const { ship } = barbEls;
+  showShipPosition(ev.pos, barbInfo.track);
+  const motion = ship.getAnimations().find(a => a.transitionProperty === 'transform');
+  if (!motion) return;
+  if (!document.hidden) await Promise.race([motion.finished.catch(() => {}), sleep(1600)]);
+  // 后台或暂停的过渡也必须落到目标格，不能在过场退出后继续播放。
+  if (motion.playState !== 'finished') motion.cancel();
+}
+
+// onImpact 可返回 Promise（毁城过场）：海盗等它演完才回船，船再沿航线驶回，棋盘上看得见收场
 export async function showRaid(ev, onImpact) {
   const current = board;
-  const waiting = () => curState?.turn.state === 'barbarianLoss'
-    || [...raids.keys()].some(seq => seq > ev.seq);
+  const route = barbEls;
+  // 下一次前进属于另一轮，不能让它后面的来袭阻止本轮回航。
+  const nextShip = () => pendingShips.values().next().value;
+  const waiting = () => (!nextShip() && curState?.turn.state === 'barbarianLoss')
+    || [...raids.keys()].some(seq => seq > ev.seq && seq < (nextShip()?.seq ?? Infinity));
   let hit = false;
+  let hold;
   const impact = () => {
-    if (hit || current !== board) return;
+    if (hit || current !== board) return hold;
     hit = true;
     raids.delete(ev.seq);
     if (ev.type === 'pillage' && lastPiecesArgs) {
       updatePieces(lastPiecesArgs.state, lastPiecesArgs.colors);
     }
-    onImpact();
+    hold = Promise.resolve(onImpact()).catch(err => console.warn('来袭过场失败', err));
+    return hold;
   };
+  if (route) route.holds++;
   try {
-    if (ev.preview && barbEls) placeShip(barbEls.pt(1), barbInfo.track);
-    // 等船真正靠岸再下船。切到后台时过渡可能暂停。
-    const sailing = barbEls?.ship.getAnimations()[0];
-    if (sailing && !document.hidden) {
-      await Promise.race([sailing.finished.catch(() => {}), new Promise(r => setTimeout(r, 950))]);
+    try {
+      if (ev.preview && barbEls) placeShip(barbEls.pt(1), barbInfo.track);
+      // 等船真正靠岸再下船。切到后台时过渡可能暂停。
+      const sailing = barbEls?.ship.getAnimations()[0];
+      if (sailing && !document.hidden) {
+        await Promise.race([sailing.finished.catch(() => {}), new Promise(r => setTimeout(r, 950))]);
+      }
+      if (current === board) await playBoardRaid(ev, barbEls?.pt(1), waiting, impact);
+    } finally {
+      impact();
     }
-    if (current === board) await playBoardRaid(ev, barbEls?.pt(1), waiting, impact);
+    await hold;
   } finally {
-    impact();
-    if (current === board && barbEls && !waiting()) {
-      const { pos, track } = curState.ck.barbarians;
-      const s = barbEls.pt(pos / track);
-      placeShip(s, pos);
-    }
+    if (route) route.holds--;
+  }
+  if (current === board && route && route === barbEls && !waiting() && !route.holds) {
+    const { pos, track } = curState.ck.barbarians;
+    await sailShip(nextShip() ? nextShip().pos - 1 : pos, track);
+  }
+}
+
+// 海盗沿航线驶回（不走直线穿岛）：先掉头，加速—巡航—减速，到港再转回船头；3D 船跟着 SVG 命中区走
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function sailShip(toPos, track) {
+  const { ship, pt } = barbEls;
+  const fromPos = barbInfo?.pos ?? toPos;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
+  if (fromPos === toPos || still) {
+    showShipPosition(toPos, track);
+    for (const a of ship.getAnimations()) if (a.transitionProperty === 'transform') a.cancel();
+    return;
+  }
+  const t0 = fromPos / track, t1 = toPos / track;
+  const frames = [];
+  for (let i = 0; i <= 30; i++) {
+    const u = i / 30;
+    const k = u < .5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2;
+    const p = pt(t0 + (t1 - t0) * k);
+    frames.push({ offset: u, transform: `translate(${p.x}px, ${p.y}px)` });
+  }
+  const dur = 700 + 1500 * Math.abs(t1 - t0);
+  const transition = ship.style.transition;
+  let anim;
+  try {
+    ship.style.transition = 'none';
+    showShipPosition(toPos, track);
+    anim = ship.animate(frames, { duration: dur, easing: 'linear' });
+    setShipHeading(toPos < fromPos);
+    await Promise.race([anim.finished.catch(() => {}), sleep(dur + 400)]);
+  } finally {
+    anim?.cancel();
+    ship.style.transition = transition;
+    if (barbEls?.ship === ship) await Promise.race([setShipHeading(false), sleep(1200)]);
   }
 }
 
@@ -1198,19 +1261,24 @@ export function updateBarbarianTrack(ck, strength, defense, detail) {
     }, ship);
     el('rect', { class: 'captain-hit', x: -.55, y: -.72, width: 1.1, height: .9, fill: 'transparent' }, ship);
     attachInspect(ship, { kind: 'barbarian' });
-    barbEls = { pt, dots, ship, vs, badgeTitle };
+    barbEls = { pt, dots, ship, vs, badgeTitle, holds: 0 };
   }
-  barbEls.dots.forEach((d, i) => d.classList.toggle('passed', i + 1 <= pos));
-  const shownPos = raids.size || curState?.turn.state === 'barbarianLoss' ? track : pos;
-  const s = barbEls.pt(shownPos / track);
-  placeShip(s, shownPos);
+  const next = pendingShips.values().next().value;
+  const landed = raids.size || barbEls.holds || curState?.turn.state === 'barbarianLoss';
+  const shownPos = next ? (barbInfo?.pos ?? next.pos - 1) : landed ? track : pos;
+  barbInfo = { strength, defense, track };
+  showShipPosition(shownPos, track);
   const label = `${strength} : ${defense}`;
   if (barbEls.vs.textContent !== label) barbEls.vs.textContent = label;
   if (detail && barbEls.badgeTitle.textContent !== detail) barbEls.badgeTitle.textContent = detail;
-  barbInfo = { strength, defense, pos: shownPos, track, x: s.x, y: s.y };
+}
+
+function showShipPosition(pos, track) {
+  placeShip(barbEls.pt(pos / track), pos);
+  barbEls.dots.forEach((d, i) => d.classList.toggle('passed', i + 1 <= pos));
   // 还差 1 步登陆：船身摇晃加剧、航线转红、登陆点警报、全场红色暗角
   const near = track - pos <= 1;
-  layer.classList.toggle('barb-near', near);
+  layers.barb.classList.toggle('barb-near', near);
   ensureBarbVignette().classList.toggle('show', near);
 }
 

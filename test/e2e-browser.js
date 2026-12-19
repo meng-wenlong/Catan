@@ -48,6 +48,11 @@ async function checkRoom(fallback) {
   page.on('pageerror', e => { console.error(e); errors.push(e.message); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
   if (fallback) await page.route('**/vendor/three/**', route => route.abort());
+  // 仅测试页可重放服务端推送，复用实际 state 监听器和动画时间线。
+  await page.route('**/js/main.js*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: await response.text() + '\nwindow.pushStateForTest = socket.listeners("state")[0];' });
+  });
   await page.goto(url + '/?dev&new');
   await page.waitForSelector('#btn-dev');
   await page.waitForLoadState('networkidle');
@@ -179,21 +184,120 @@ async function checkRoom(fallback) {
     if (event === 'pillage') {
       await page.waitForSelector('#spotlight.sp-progress.show .pa-frame canvas');
       assert.deepEqual(await page.locator('#spotlight .pa-frame').boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
+      await ship.evaluate(el => {
+        const dock = getComputedStyle(el).transform;
+        window.raidSamples = [];
+        function sample() {
+          const st = document.querySelector('#spotlight.show, #spotlight.hide');
+          if (!st) return;
+          window.raidSamples.push(getComputedStyle(el).transform === dock && !el.getAnimations().length
+            && (!el.classList.contains('ship-3d') || el.hasAttribute('data-ashore')));
+          requestAnimationFrame(sample);
+        }
+        sample();
+      });
       if (!fallback) await page.click('#spotlight');
       await page.waitForSelector('#spotlight', { state: 'hidden' });
+      assert(await page.evaluate(() => raidSamples.length > 1 && raidSamples.every(Boolean)),
+        '城市陷落及淡出期间船应停在岸边，海盗尚未回船');
     } else {
       assert.equal(await page.locator('#card-scene.show, #spotlight.show').count(), 0);
     }
     await page.waitForFunction(start => document.querySelector('.barb-ship').style.transform === start, origin);
-    await ship.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    await ship.evaluate(async el => {
+      const motion = el.getAnimations()[0];
+      if (!motion || motion.transitionProperty) throw Error('未沿航线回航');
+      const frames = motion.effect.getKeyframes();
+      const points = [frames[0], frames[Math.floor(frames.length / 2)], frames.at(-1)]
+        .map(f => new DOMMatrixReadOnly(f.transform));
+      const [a, mid, b] = points;
+      if (Math.hypot(mid.e - (a.e+b.e)/2, mid.f - (a.f+b.f)/2) < .05) throw Error('回航轨迹为直线');
+      await motion.finished;
+      await new Promise(requestAnimationFrame);
+      if (el.style.transition) throw Error('回航后未恢复过渡');
+    });
   }
   if (!fallback) {
     await ship.hover();
     await page.waitForSelector('#piece-loupe.show .loupe-img');
     await page.mouse.move(10, 10);
     await checkRaid(page);
+  } else {
+    await checkQueuedShip(page);
   }
   await page.close();
+}
+
+// 先播放上一幕，再连续推送船只前进和重绘，检查淡出、航行和黑云压城的顺序。
+async function checkQueuedShip(page) {
+  await page.evaluate(() => {
+    const state = structuredClone(window.__S);
+    const { track } = state.ck.barbarians;
+    let seq = state.events.at(-1)?.seq ?? 0;
+    state.ck.barbarians.pos = track - 2;
+    state.events.push({ type: 'legion', player: 0, seq: ++seq });
+    window.pushStateForTest(structuredClone(state));
+  });
+  await page.waitForSelector('#spotlight.show');
+  const result = await page.evaluate(async () => {
+    const ship = document.querySelector('.barb-ship');
+    await Promise.all(ship.getAnimations().map(a => a.finished));
+    const start = getComputedStyle(ship).transform;
+    const state = structuredClone(window.__S);
+    const pos = ++state.ck.barbarians.pos;
+    state.events.push({ type: 'ship', pos, seq: state.events.at(-1).seq + 1 });
+    window.pushStateForTest(state);
+    window.pushStateForTest(structuredClone(state));
+    const st = document.querySelector('#spotlight');
+    st.click();
+    let held = true;
+    while (st.classList.contains('hide')) {
+      held &&= getComputedStyle(ship).transform === start && !ship.getAnimations().length;
+      await new Promise(requestAnimationFrame);
+    }
+    const motion = ship.getAnimations().find(a => a.transitionProperty === 'transform');
+    if (!motion) return { held, moved: false };
+    await motion.finished;
+    const arrived = performance.now();
+    const end = new DOMMatrixReadOnly(getComputedStyle(ship).transform);
+    const dot = document.querySelectorAll('.barb-step')[pos - 1];
+    while (!st.classList.contains('show') && performance.now() - arrived < 2000)
+      await new Promise(requestAnimationFrame);
+    const storm = st.textContent.includes('仅剩一格');
+    st.click();
+    return { held, moved: Math.hypot(end.e - dot.cx.baseVal.value, end.f - dot.cy.baseVal.value) < .001,
+      storm, paused: performance.now() - arrived >= 300 };
+  });
+  assert.deepEqual(result, { held: true, moved: true, storm: true, paused: true });
+  // 下一回合的前进已经到达，仍应完整靠岸、回港，然后才驶向第一格。
+  await page.evaluate(() => {
+    const state = structuredClone(window.__S);
+    let seq = state.events.at(-1).seq;
+    state.events.push({ type: 'ship', pos: state.ck.barbarians.track, seq: ++seq },
+      { type: 'barbarian', win: true, strength: 2, defense: 3, seq: ++seq },
+      { type: 'ship', pos: 1, seq: ++seq });
+    state.ck.barbarians.pos = 1;
+    window.pushStateForTest(state);
+  });
+  await page.waitForFunction(() => document.querySelector('.barb-ship').getAnimations()
+    .some(a => !a.transitionProperty && a.currentTime > 100), null, { timeout: 6000 });
+  const returned = await page.evaluate(async () => {
+    const ship = document.querySelector('.barb-ship');
+    const motion = ship.getAnimations()[0];
+    window.pushStateForTest(structuredClone(window.__S));
+    const port = document.querySelector('.barb-route').getPointAtLength(0);
+    const end = new DOMMatrixReadOnly(motion.effect.getKeyframes().at(-1).transform);
+    await motion.finished;
+    await new Promise(requestAnimationFrame);
+    const forward = ship.getAnimations().find(a => a.transitionProperty === 'transform');
+    if (!forward) return false;
+    await forward.finished;
+    const dot = document.querySelector('.barb-step');
+    const point = new DOMMatrixReadOnly(getComputedStyle(ship).transform);
+    return Math.hypot(port.x - end.e, port.y - end.f) < .001
+      && Math.hypot(point.e - dot.cx.baseVal.value, point.f - dot.cy.baseVal.value) < .001;
+  });
+  assert(returned, '回航期间重绘不能跳过起点或下一回合的前进');
 }
 
 // 用真实结算生成连续失城和手选城市两批推送，核对换棋子的时机。
